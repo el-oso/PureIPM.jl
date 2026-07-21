@@ -1,0 +1,96 @@
+{
+  "condA": 1.0e6,
+  "hpipm_available": true,
+  "lambda": 1.0e-6,
+  "n": 800,
+  "osqp_excluded_reason": "~40s/solve at eps=1e-9",
+  "provenance": {
+    "blas_threads": 1,
+    "cpu": "znver5",
+    "host": "neuromancer",
+    "julia": "1.12.6",
+    "timestamp": "2026-07-21T21:02:32.786"
+  },
+  "results": [
+    {
+      "hpipm": {
+        "iters": 50,
+        "ms": 26243.468942,
+        "obj": -45.87544221931603,
+        "status": "max_iter"
+      },
+      "m": 100,
+      "n": 800,
+      "obj_gap": 7.201947870531707e-5,
+      "pureipm": {
+        "iters": 5,
+        "ms": 24.743552,
+        "obj": -45.87213829388202,
+        "path": "woodbury->dense",
+        "resid": 5.983195921772659e-11,
+        "status": "OPTIMAL"
+      },
+      "speedup_vs_hpipm": 1060.6184973766094
+    },
+    {
+      "hpipm": {
+        "iters": 50,
+        "ms": 24017.903627,
+        "obj": -99.18578993272968,
+        "status": "max_iter"
+      },
+      "m": 200,
+      "n": 800,
+      "obj_gap": 7.19407212738977e-5,
+      "pureipm": {
+        "iters": 5,
+        "ms": 31.340265,
+        "obj": -99.1786544354618,
+        "path": "woodbury->dense",
+        "resid": 6.342610212497154e-11,
+        "status": "OPTIMAL"
+      },
+      "speedup_vs_hpipm": 766.3593025457826
+    },
+    {
+      "hpipm": {
+        "iters": 50,
+        "ms": 21424.526435,
+        "obj": -196.00102094421163,
+        "status": "max_iter"
+      },
+      "m": 400,
+      "n": 800,
+      "obj_gap": 1.595422877907681e-5,
+      "pureipm": {
+        "iters": 5,
+        "ms": 53.10376,
+        "obj": -195.99789389908256,
+        "path": "woodbury->dense",
+        "resid": 1.3746514469642154e-10,
+        "status": "OPTIMAL"
+      },
+      "speedup_vs_hpipm": 403.44650614193796
+    },
+    {
+      "hpipm": {
+        "iters": 50,
+        "ms": 21509.433824,
+        "obj": -332.6819277649047,
+        "status": "max_iter"
+      },
+      "m": 600,
+      "n": 800,
+      "obj_gap": 2.5864258384828345e-6,
+      "pureipm": {
+        "iters": 16,
+        "ms": 115.883575,
+        "obj": -332.6810673077707,
+        "path": "dense->dense",
+        "resid": 9.734529379172677e-6,
+        "status": "STAGNATED"
+      },
+      "speedup_vs_hpipm": 185.61244614691944
+    }
+  ]
+}
