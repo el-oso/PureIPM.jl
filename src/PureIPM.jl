@@ -7,6 +7,6 @@ using TypeContracts
 
 include("types.jl")
 
-export BoxQP, Options, Workspace, Status, setup, solve!, set_warmstart!
+export LSQBox, Options, Workspace, Status, setup
 
 end # module
