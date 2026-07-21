@@ -253,6 +253,10 @@ On a hybrid workspace (`force_path = :auto` that chose Woodbury) the path is re-
 measurement at every Newton solve — see `_kkt_solve_checked!`. `ws.path_switched` /
 `ws.switch_iter` record whether and when the solver abandoned Woodbury for dense.
 
+After the Mehrotra corrector, up to `opts.gondzio_correctors` centrality correctors refine the
+direction against the SAME factorization (see `_gondzio!`); each is reverted if it does not
+improve the step length.
+
 A factorization breakdown triggers inertia correction (working λ ×10, up to 6 retries) before
 `NOTPOSDEF` is returned, and a step that would inflate `‖rd‖` more than 10× is halved up to
 5 times before the loop gives up with `STAGNATED`.
@@ -342,7 +346,7 @@ function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
         end
         recover_directions!(ws.dg, ws.dt, ws.dzl, ws.dzu, ws, ws.dx, ws.ctl, ws.ctu)
 
-        α = step_length(ws)
+        α = _gondzio!(ws, step_length(ws), σ * μ)
         if α < T(1.0e-12)
             ws.iters = k
             ws.status = STALLED

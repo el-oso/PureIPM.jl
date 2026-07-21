@@ -14,7 +14,7 @@ end
 Base.@kwdef struct Options{T <: AbstractFloat}
     tol::T = T(1.0e-8)
     max_iter::Int = 50
-    gondzio_correctors::Int = 0      # default OFF; measured near-free to drop
+    gondzio_correctors::Int = 3      # max Gondzio centrality correctors per iteration
     tau::T = T(0.995)
     budget_ms::T = T(Inf)            # anytime deadline; Inf = run to convergence
     force_path::Symbol = :auto       # :auto | :woodbury | :dense — :auto uses prefer_woodbury(m,n)
@@ -25,6 +25,16 @@ Base.@kwdef struct Options{T <: AbstractFloat}
 end
 
 """
+`opts.gondzio_correctors` is the MAXIMUM number of Gondzio centrality correctors attempted
+per Newton iteration (`0` disables them). Each one reuses the CURRENT factorization — one
+`kkt_solve!`, two `trsv` — and is discarded the moment it stops improving the step length, so
+the cost of a wasted corrector is bounded by that solve. Default `3`, measured: n = 800,
+m ∈ {100, 200, 400}, cond(A) = 1e6, c = randn(n), box ±1, λ = 0, 3 seeds each — mean over
+the 9 problems, iterations 11.6 / 10.0 / 9.3 / 8.4 and wall 32.2 / 28.7 / 27.5 / 25.5 ms for
+K = 0 / 1 / 2 / 3, i.e. **−21% wall at K = 3**, monotone in K over the whole sweep. Beyond
+the sweep the curve keeps improving weakly and flattens near K ≈ 7 (m = 200: 7 iterations);
+`3` is the conservative point of the mandated range rather than a measured optimum.
+
 `opts.lambda` / `opts.lambda_rel` add a Tikhonov term to the PROBLEM, not to the solver:
 
     min ½‖Ax − b‖² + ½λ‖x‖² + cᵀx    s.t. l ≤ x ≤ u,   λ = lambda + lambda_rel · tr(Q)/n
@@ -73,6 +83,9 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat} <: AbstractKKT
     # directions
     dx::Vector{T}; dzl::Vector{T}; dzu::Vector{T}; dg::Vector{T}; dt::Vector{T}
     dx_a::Vector{T}; dzl_a::Vector{T}; dzu_a::Vector{T}; dg_a::Vector{T}; dt_a::Vector{T}
+    # Gondzio corrector scratch: the increment δ, then the candidate direction+δ, which is
+    # committed only if it improves the step length. Never aliases the directions above.
+    dx_c::Vector{T}; dzl_c::Vector{T}; dzu_c::Vector{T}; dg_c::Vector{T}; dt_c::Vector{T}
     # dense path
     Q::Matrix{T}; W::Matrix{T}
     # woodbury path
@@ -148,6 +161,7 @@ function setup(
         theta = v(), rhs = v(),
         dx = v(), dzl = v(), dzu = v(), dg = v(), dt = v(),
         dx_a = v(), dzl_a = v(), dzu_a = v(), dg_a = v(), dt_a = v(),
+        dx_c = v(), dzl_c = v(), dzu_c = v(), dg_c = v(), dt_c = v(),
         Q = Q,
         W = dense_bufs ? Matrix{T}(undef, n, n) : Matrix{T}(undef, 0, 0),
         AS = wood ? Matrix{T}(undef, m, n) : Matrix{T}(undef, 0, 0),

@@ -12,6 +12,7 @@ include("kkt_dense.jl")
 include("kkt_woodbury.jl")
 include("step.jl")
 include("mehrotra.jl")
+include("gondzio.jl")
 include("instrument.jl")
 include("verify.jl")   # LAST: @verify_strict actually CALLS the ops it verifies
 

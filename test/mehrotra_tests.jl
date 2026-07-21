@@ -198,7 +198,13 @@ end
     # stale `best_merit` beat every new merit, so `_restore_best!` restored the PREVIOUS
     # solve's x and labelled it OPTIMAL (measured ‖x − x_old‖ = 0.0 while the true new answer
     # was 6.8 away). `solve!` now calls `_reset_counters!` unconditionally.
-    ws = setup(A, b, c, l, u)
+    # `tol` is TIGHTENED from the 1e-8 default: the ‖x − x2‖ < 1e-5 check below compares two
+    # different paths to the same optimum, and with rank(A2) = 12 of n = 60 that optimum sits
+    # in a flat 48-dimensional valley — at tol = 1e-8 the two answers are legitimately ~2e-4
+    # apart (their objectives agree to 5e-7), so the threshold was measuring path coincidence
+    # rather than correctness. At tol = 1e-11 every corrector setting agrees to ≤ 3.6e-8.
+    opts = Options{Float64}(tol = 1.0e-11)
+    ws = setup(A, b, c, l, u; opts)
     @test solve!(ws) == PureIPM.OPTIMAL
     x_old, zl0, zu0 = copy(ws.x), copy(ws.zl), copy(ws.zu)
 
@@ -214,7 +220,7 @@ end
     @test norm(ws.x - x_old) > 1.0e-3             # it really re-solved
     f_warm, r_warm = ws.factorizations, ws.resid
 
-    ws2 = setup(A2, b2, c, l, u)
+    ws2 = setup(A2, b2, c, l, u; opts)
     @test solve!(ws2) == PureIPM.OPTIMAL
     @test norm(ws.x - ws2.x) < 1.0e-5             # same answer as a fresh setup + solve (3.0e-6)
 
