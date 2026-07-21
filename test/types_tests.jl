@@ -22,3 +22,24 @@ end
     n = 4; A = randn(3, n)
     @test_throws ArgumentError setup(A, zeros(n), zeros(n), [-Inf, -1, -1, -1.0], fill(1.0, n))
 end
+
+@testitem "setup rejects non-finite A, b, c" begin
+    using PureIPM
+    # BEFORE: a NaN/Inf in the data flowed straight through — `b[1] = Inf` gave
+    # `status = STALLED, resid = 0.0, any(isnan, x) = true`, i.e. a garbage answer wearing a
+    # perfect residual. Rejected at the trust boundary instead.
+    n = 4
+    m = 3
+    A = randn(m, n)
+    b = randn(m)
+    c = zeros(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+    Anan = copy(A); Anan[2, 3] = NaN
+    binf = copy(b); binf[1] = Inf
+    cnan = copy(c); cnan[4] = NaN
+    @test_throws ArgumentError setup(Anan, b, c, l, u)
+    @test_throws ArgumentError setup(A, binf, c, l, u)
+    @test_throws ArgumentError setup(A, b, cnan, l, u)
+    @test setup(A, b, c, l, u) isa Workspace{Float64}     # the finite case still works
+end

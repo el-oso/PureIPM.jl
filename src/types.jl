@@ -103,6 +103,12 @@ function setup(
     m, n = size(A)
     all(isfinite, l) && all(isfinite, u) ||
         throw(ArgumentError("PureIPM v1 requires finite bounds (spec §1)"))
+    # Rejected at the trust boundary: a NaN/Inf in the data propagates into x and the
+    # residual, and the solver then reports a status with a NaN resid — indistinguishable
+    # downstream from a solve that simply never recorded an iterate. O(mn), ~0.02 ms at
+    # m = 400, n = 800, i.e. free next to the syrk! below.
+    all(isfinite, A) && all(isfinite, b) && all(isfinite, c) ||
+        throw(ArgumentError("A, b, c must be finite"))
     all(l .< u) || throw(ArgumentError("require l < u componentwise"))
     wood = opts.force_path == :auto ? prefer_woodbury(m, n) : opts.force_path == :woodbury
     hybrid = wood && opts.force_path == :auto
