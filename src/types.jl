@@ -43,7 +43,7 @@ Options
 """`woodbury` is decided at setup from the ACTUAL (m,n) — n fixed, m varies per run."""
 prefer_woodbury(m::Int, n::Int) = (m^2 * n + m^3 ÷ 3) < (n^3 ÷ 3)
 
-Base.@kwdef mutable struct Workspace{T <: AbstractFloat}
+Base.@kwdef mutable struct Workspace{T <: AbstractFloat} <: AbstractKKT
     p::LSQBox{T}
     opts::Options{T}
     woodbury::Bool                   # the SETUP decision; fixed. `path_now` is what runs.

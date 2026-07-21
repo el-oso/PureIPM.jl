@@ -1,0 +1,21 @@
+# Minimal env for benchmark/audit/strictmode_audit.jl, isolated from test/Project.toml on
+# purpose: this env turns StrictMode's checks ON in FULL (AllocCheck+JET) mode, and the
+# @assert_* macros on the hot path (mehrotra.jl) then run real analysis inside solve!'s
+# Newton loop. The main test env must stay in fast mode so the existing
+# `@allocated solve! == 0` gates measure the solver, not StrictMode's own machinery.
+
+[deps]
+AllocCheck = "9b6a8646-10ed-4001-bbdc-1d2f46dfbb1a"
+JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+PureIPM = "926cb572-f0c1-4917-bfe8-7bd6dc361f34"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+StrictMode = "0e98b4f4-d0e6-42ac-af0a-707c24852f32"
+
+[sources]
+PureIPM = {path = "../.."}
+
+[preferences.StrictMode]
+analysis = "full"
+checks_enabled = true
+fail_mode = "error"

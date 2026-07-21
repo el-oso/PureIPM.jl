@@ -254,6 +254,11 @@ function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
         end
         ws.iters = k - 1
 
+        # NOTE: StrictMode's per-call guarantees for this loop are asserted from OUTSIDE it —
+        # src/verify.jl (precompile) and benchmark/audit/strictmode_audit.jl (gate), the same
+        # placement PureBLAS uses. An inline `@assert_noalloc` here is self-defeating: with
+        # checks enabled the check machinery itself allocates on every iteration, so it breaks
+        # the very `@allocated solve! == 0` guarantee it claims to document (measured).
         residuals!(ws)
         _update_best!(ws)
         if converged(ws)
