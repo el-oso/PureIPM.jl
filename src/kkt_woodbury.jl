@@ -42,9 +42,26 @@ function solve_woodbury!(x::Vector{T}, ws::Workspace{T}, r::Vector{T}) where {T}
     return x
 end
 
-"""Factor the current `(Q + Θ)` system on whichever path `ws` was set up for."""
-factorize!(ws::Workspace) = ws.woodbury ? factorize_woodbury!(ws) : factorize_dense!(ws)
+"""Factor the current `(Q + Θ)` system on the path `ws` is CURRENTLY running (`ws.path_now`)."""
+factorize!(ws::Workspace) =
+    ws.path_now === :woodbury ? factorize_woodbury!(ws) : factorize_dense!(ws)
 
 """`x = (Q + Θ)⁻¹ rhs`, using the factorization from the last `factorize!`."""
 kkt_solve!(x::Vector{T}, ws::Workspace{T}, rhs::Vector{T}) where {T} =
-    ws.woodbury ? solve_woodbury!(x, ws, rhs) : solve_dense!(x, ws, rhs)
+    ws.path_now === :woodbury ? solve_woodbury!(x, ws, rhs) : solve_dense!(x, ws, rhs)
+
+"""
+Scaled residual of the last solve, `‖W x − rhs‖ / (‖W‖_est ‖x‖ + eps)` with `W = Q + Θ`.
+`‖W‖_est = ws.qnorm + max θ`. Costs one `qmul!` (~40 µs at n = 800). Clobbers `ws.tmpn`
+(and `ws.ym` on the Woodbury path), neither of which is live after a `kkt_solve!`.
+"""
+function smw_residual(ws::Workspace{T}, x::Vector{T}, rhs::Vector{T}) where {T}
+    qmul!(ws.tmpn, ws, x)
+    s = zero(T)
+    @inbounds @simd for i in eachindex(x)
+        r = ws.tmpn[i] + ws.theta[i] * x[i] - rhs[i]
+        s += r * r
+    end
+    wnorm = ws.qnorm + maximum(ws.theta)
+    return sqrt(s) / (wnorm * norm(x) + eps(T))
+end

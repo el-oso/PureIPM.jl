@@ -20,6 +20,7 @@ Base.@kwdef struct Options{T <: AbstractFloat}
     force_path::Symbol = :auto       # :auto | :woodbury | :dense — :auto uses prefer_woodbury(m,n)
     stall_window::Int = 3            # consecutive non-improving iters before STAGNATED
     lambda::T = T(1.0e-6)            # Tikhonov weight; see below. 0 = unregularized
+    smw_tol::T = T(1.0e-9)           # scaled residual above which :auto abandons Woodbury
 end
 
 """
@@ -45,7 +46,10 @@ prefer_woodbury(m::Int, n::Int) = (m^2 * n + m^3 ÷ 3) < (n^3 ÷ 3)
 Base.@kwdef mutable struct Workspace{T <: AbstractFloat}
     p::LSQBox{T}
     opts::Options{T}
-    woodbury::Bool
+    woodbury::Bool                   # the SETUP decision; fixed. `path_now` is what runs.
+    hybrid::Bool                     # both paths' buffers allocated → switching is possible
+    path_now::Symbol                 # :woodbury | :dense — the path used by the NEXT solve
+    qnorm::T                         # ‖Q‖₂ estimate (power iteration at setup); 0 if !hybrid
     # iterates
     x::Vector{T}; g::Vector{T}; t::Vector{T}; zl::Vector{T}; zu::Vector{T}
     # best-iterate snapshot (see solve!)
@@ -66,6 +70,7 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat}
     resid::T = zero(T); elapsed_ms::T = zero(T)
     status::Status = MAXITER
     best_merit::T = typemax(T); best_iter::Int = 0
+    path_switched::Bool = false; switch_iter::Int = -1; smw_resid::T = zero(T)
     # working Tikhonov weight: starts at opts.lambda, inflated ×10 per inertia-correction retry
     lambda::T = opts.lambda
 end
@@ -79,8 +84,18 @@ Folds `b` into the linear term: `Workspace.p.c` stores `c − Aᵀb`, so the res
 solver never needs `b` again (`b` is kept on `LSQBox` only for reference/diagnostics).
 
 The factorization path is chosen from the ACTUAL `(m, n) = size(A)` via `prefer_woodbury`
-unless `opts.force_path` overrides it (`:woodbury` or `:dense`); only the chosen path's
-buffers are allocated. On the dense path, `Q = AᵀA` is formed once, here.
+unless `opts.force_path` overrides it (`:woodbury` or `:dense`).
+
+When `force_path == :auto` picks Woodbury, the workspace is HYBRID: BOTH paths' buffers are
+allocated and `Q = AᵀA` is formed here, so `solve!` can abandon Woodbury mid-solve once its
+SMW recovery stops being accurate (see `solve!`). That costs two extra n×n matrices (~10 MB
+at n = 800) and one `syrk!`. An explicit `force_path = :woodbury` is honoured literally —
+only the Woodbury buffers are allocated and no switch is possible.
+
+`ws.qnorm` is a `‖Q‖₂` estimate used as the scale in the SMW residual test. It is computed
+by 20 power iterations on `v ← Aᵀ(Av)` (i.e. `σmax(A)²`) rather than by a cheap bound such as
+`n·max(diag Q)`: that bound overestimates by up to a factor `n`, which would deflate the
+scaled residual and make the switch fire too late. Only computed when hybrid.
 """
 function setup(
         A::Matrix{T}, b::Vector{T}, c::Vector{T}, l::Vector{T}, u::Vector{T};
@@ -93,14 +108,18 @@ function setup(
         throw(ArgumentError("PureIPM v1 requires finite bounds (spec §1)"))
     all(l .< u) || throw(ArgumentError("require l < u componentwise"))
     wood = opts.force_path == :auto ? prefer_woodbury(m, n) : opts.force_path == :woodbury
+    hybrid = wood && opts.force_path == :auto
     v() = Vector{T}(undef, n)
     tmp = v()
     PureBLAS.gemv!(tmp, A, b; trans = 'T')
     c_eff = c .- tmp
-    Q = wood ? Matrix{T}(undef, 0, 0) : Matrix{T}(undef, n, n)
-    wood || PureBLAS.syrk!(Q, A; uplo = 'L', trans = 'T', alpha = one(T), beta = zero(T))
+    dense_bufs = !wood || hybrid
+    Q = dense_bufs ? Matrix{T}(undef, n, n) : Matrix{T}(undef, 0, 0)
+    dense_bufs && PureBLAS.syrk!(Q, A; uplo = 'L', trans = 'T', alpha = one(T), beta = zero(T))
     return Workspace{T}(;
         p = LSQBox{T}(m, n, A, b, c_eff, l, u), opts, woodbury = wood,
+        hybrid, path_now = wood ? :woodbury : :dense,
+        qnorm = hybrid ? _qnorm_est(A) : zero(T),
         x = v(), g = v(), t = v(), zl = v(), zu = v(),
         x_best = v(), zl_best = v(), zu_best = v(),
         rd = v(), rcl = v(), rcu = v(), ctl = v(), ctu = v(),
@@ -108,7 +127,7 @@ function setup(
         dx = v(), dzl = v(), dzu = v(), dg = v(), dt = v(),
         dx_a = v(), dzl_a = v(), dzu_a = v(), dg_a = v(), dt_a = v(),
         Q = Q,
-        W = wood ? Matrix{T}(undef, 0, 0) : Matrix{T}(undef, n, n),
+        W = dense_bufs ? Matrix{T}(undef, n, n) : Matrix{T}(undef, 0, 0),
         AS = wood ? Matrix{T}(undef, m, n) : Matrix{T}(undef, 0, 0),
         M = wood ? Matrix{T}(undef, m, m) : Matrix{T}(undef, 0, 0),
         ym = Vector{T}(undef, wood ? m : 0), tmpn = v(),
@@ -116,3 +135,19 @@ function setup(
 end
 
 uses_woodbury(ws::Workspace) = ws.woodbury
+
+"""`σmax(A)² ≈ ‖AᵀA‖₂` by 20 power iterations on `v ← Aᵀ(Av)`. Setup-only, O(20mn)."""
+function _qnorm_est(A::Matrix{T}) where {T}
+    m, n = size(A)
+    v = fill(one(T) / sqrt(T(n)), n)
+    w = Vector{T}(undef, m)
+    λ = zero(T)
+    for _ in 1:20
+        PureBLAS.gemv!(w, A, v)
+        PureBLAS.gemv!(v, A, w; trans = 'T')
+        λ = norm(v)
+        λ > zero(T) || return zero(T)
+        v ./= λ
+    end
+    return λ
+end

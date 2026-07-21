@@ -17,6 +17,10 @@ function initialize!(ws::Workspace{T}) where {T}
     ws.best_merit = typemax(T)
     ws.best_iter = 0
     ws.lambda = ws.opts.lambda
+    ws.path_now = ws.woodbury ? :woodbury : :dense
+    ws.path_switched = false
+    ws.switch_iter = -1
+    ws.smw_resid = zero(T)
     return nothing
 end
 
@@ -56,6 +60,10 @@ function set_warmstart!(
     ws.best_merit = typemax(T)
     ws.best_iter = 0
     ws.lambda = ws.opts.lambda
+    ws.path_now = ws.woodbury ? :woodbury : :dense
+    ws.path_switched = false
+    ws.switch_iter = -1
+    ws.smw_resid = zero(T)
     return ws
 end
 
@@ -76,6 +84,41 @@ function _factorize_corrected!(ws::Workspace{T}) where {T}
     return false
 end
 
+
+"""
+    _kkt_solve_checked!(x, ws, rhs) -> Bool
+
+`kkt_solve!`, plus the accuracy guard that makes `force_path = :auto` safe.
+
+The SMW recovery `x = Θ⁻¹r − Θ⁻¹AᵀM⁻¹AΘ⁻¹r` is NOT backward stable: it is accurate while θ
+is large but cancels catastrophically once θ collapses in the IPM endgame (measured on the
+cond(A) = 1e6 test problem: scaled residual 4e5 — zero correct digits. Iterative refinement
+DIVERGES there, 4e5 → 3.8e12, so refining is not an option).
+
+So the path is chosen by MEASUREMENT, per solve, not by the flop-count heuristic alone:
+after every Woodbury solve the scaled residual is computed (`smw_residual`, one extra
+matvec) and if it exceeds `opts.smw_tol` the workspace switches to the dense Cholesky path
+PERMANENTLY for the rest of this solve, refactorizes, and redoes this same Newton solve.
+It never switches back — the residual only degrades as θ collapses further.
+
+Only possible on a hybrid workspace (`force_path = :auto` that chose Woodbury, so both
+paths' buffers exist). An explicit `force_path = :woodbury` is honoured literally and never
+switches; stagnation detection handles the fallout there.
+
+Returns `false` only if the post-switch dense factorization fails outright.
+"""
+function _kkt_solve_checked!(x::Vector{T}, ws::Workspace{T}, rhs::Vector{T}) where {T}
+    kkt_solve!(x, ws, rhs)
+    (ws.hybrid && ws.path_now === :woodbury) || return true
+    ws.smw_resid = smw_residual(ws, x, rhs)
+    ws.smw_resid <= ws.opts.smw_tol && return true
+    ws.path_now = :dense
+    ws.path_switched = true
+    ws.switch_iter = ws.iters
+    _factorize_corrected!(ws) || return false
+    kkt_solve!(x, ws, rhs)
+    return true
+end
 
 """
 `‖rd‖` after a step of length `α` along `dx, dzl, dzu`, without taking it: `rd` is affine in
@@ -139,6 +182,9 @@ end
 Restore the best-seen iterate into `x, zl, zu` (and derived `g, t`) so the RETURNED point is
 always the best one found, not wherever the loop happened to stop. No-op if no iterate was
 ever recorded (`best_merit == typemax(T)`, e.g. immediate `NOTPOSDEF`).
+
+Also counts `ws.active_bounds` here, so it describes the RETURNED point rather than whatever
+the loop last touched.
 """
 function _restore_best!(ws::Workspace{T}) where {T}
     ws.best_merit == typemax(T) && return nothing
@@ -153,6 +199,11 @@ function _restore_best!(ws::Workspace{T}) where {T}
     residuals!(ws)
     ws.resid = ws.best_merit
     ws.iters = ws.best_iter
+    nb = 0
+    @inbounds for i in eachindex(ws.g)
+        (ws.g[i] < T(1.0e-6) || ws.t[i] < T(1.0e-6)) && (nb += 1)
+    end
+    ws.active_bounds = nb
     return nothing
 end
 
@@ -177,6 +228,10 @@ back a feasible `x`.
 solve) left in `ws`; see `set_warmstart!` for why that is rarely a win.
 
 The problem solved includes the Tikhonov term `½λ‖x‖²` when `opts.lambda > 0` (see `Options`).
+On a hybrid workspace (`force_path = :auto` that chose Woodbury) the path is re-decided by
+measurement at every Newton solve — see `_kkt_solve_checked!`. `ws.path_switched` /
+`ws.switch_iter` record whether and when the solver abandoned Woodbury for dense.
+
 A factorization breakdown triggers inertia correction (working λ ×10, up to 6 retries) before
 `NOTPOSDEF` is returned, and a step that would inflate `‖rd‖` more than 10× is halved up to
 5 times before the loop gives up with `STAGNATED`.
@@ -237,7 +292,12 @@ function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
             ws.ctu[i] = -ws.rcu[i]
         end
         build_rhs!(ws, ws.ctl, ws.ctu; dual = true)
-        kkt_solve!(ws.dx_a, ws, ws.rhs)
+        if !_kkt_solve_checked!(ws.dx_a, ws, ws.rhs)
+            ws.status = NOTPOSDEF
+            _restore_best!(ws)
+            ws.elapsed_ms = (time_ns() - t0) / 1.0e6
+            return ws.status
+        end
         recover_directions!(ws.dg_a, ws.dt_a, ws.dzl_a, ws.dzu_a, ws, ws.dx_a, ws.ctl, ws.ctu)
 
         α_a = _step_length(ws, ws.dg_a, ws.dt_a, ws.dzl_a, ws.dzu_a, one(T))
@@ -249,7 +309,12 @@ function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
             ws.ctu[i] = σ * μ - ws.rcu[i] - ws.dt_a[i] * ws.dzu_a[i]
         end
         build_rhs!(ws, ws.ctl, ws.ctu; dual = true)
-        kkt_solve!(ws.dx, ws, ws.rhs)
+        if !_kkt_solve_checked!(ws.dx, ws, ws.rhs)
+            ws.status = NOTPOSDEF
+            _restore_best!(ws)
+            ws.elapsed_ms = (time_ns() - t0) / 1.0e6
+            return ws.status
+        end
         recover_directions!(ws.dg, ws.dt, ws.dzl, ws.dzu, ws, ws.dx, ws.ctl, ws.ctu)
 
         α = step_length(ws)

@@ -39,7 +39,13 @@ end
     u = fill(1.0, n)
     # regression guard: lambda = 0 is the UNREGULARIZED problem, and must still behave
     # exactly as it did before Task 7c — stagnate cleanly at the ~1e-4 accuracy ceiling.
-    ws = setup(A, b, c, l, u; opts = Options{Float64}(lambda = 0.0))
+    #
+    # PINNED to :woodbury as of Task 7d. That ~1e-4 ceiling was never a property of lambda = 0
+    # — it is the SMW recovery's ceiling, and the dense path already reached 1.5e-9 here at
+    # lambda = 0. Before 7d the default :auto happened to pick Woodbury and inherit it; the
+    # hybrid now switches off Woodbury and reaches 6.9e-9 (asserted below). Pinning keeps this
+    # item testing the thing it was written to test.
+    ws = setup(A, b, c, l, u; opts = Options{Float64}(lambda = 0.0, force_path = :woodbury))
     st = solve!(ws)
     @test st == PureIPM.STAGNATED
     @test ws.iters < 50
@@ -51,6 +57,11 @@ end
     rel_rd = norm(ws.rd) / (1.0 + norm(ws.p.c))
     merit = max(rel_rd, PureIPM.mu(ws) / ws.mu0)
     @test isapprox(merit, ws.resid; atol = 1.0e-12)
+
+    # ... and the hybrid :auto path is NOT bound by that ceiling, even at lambda = 0
+    wsa = setup(A, b, c, l, u; opts = Options{Float64}(lambda = 0.0))
+    @test solve!(wsa) == PureIPM.OPTIMAL
+    @test wsa.path_switched && wsa.resid < 1.0e-7
 end
 
 @testitem "dense and Woodbury paths agree" begin
@@ -123,4 +134,50 @@ end
     @test solve!(ws2; warmstart = true) == PureIPM.OPTIMAL
     @test all(ws2.x .> l) && all(ws2.x .< u)
     @test ws2.resid < 1.0e-7
+end
+
+@testitem "hybrid :auto abandons Woodbury and reaches 1e-7 where Woodbury alone stagnates" begin
+    using PureIPM, LinearAlgebra, Random
+    Random.seed!(42)
+    m, n = 200, 800
+    U = Matrix(qr(randn(m, m)).Q)
+    V = Matrix(qr(randn(n, m)).Q)
+    A = U * Diagonal(exp10.(range(0, 6; length = m))) * V'   # cond(A) = 1e6
+    b = randn(m)
+    c = zeros(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+
+    # BEFORE Task 7d this STAGNATED at 1.4e-4: prefer_woodbury(200, 800) is true and the SMW
+    # recovery has no correct digits once θ collapses. The hybrid measures the solve residual
+    # and switches to dense mid-solve. MEASURED: switches at iteration 2 (smw residual crosses
+    # 1e-9 between 3.0e-10 at iter 1 and 2.7e-8 at iter 2), OPTIMAL at 6.3e-11.
+    ws = setup(A, b, c, l, u; opts = Options{Float64}(force_path = :auto))
+    @test PureIPM.uses_woodbury(ws)                    # the flop heuristic did pick Woodbury
+    @test ws.hybrid
+    @test solve!(ws) == PureIPM.OPTIMAL
+    @test ws.resid < 1.0e-7
+    @test all(ws.x .> l) && all(ws.x .< u)
+    @test ws.path_switched                             # the hybrid did real work
+    @test ws.path_now === :dense
+    @test 0 <= ws.switch_iter < ws.iters
+
+    # an EXPLICIT force_path = :woodbury is honoured literally — no buffers, no switching
+    wsw = setup(A, b, c, l, u; opts = Options{Float64}(force_path = :woodbury))
+    @test !wsw.hybrid
+    @test solve!(wsw) != PureIPM.OPTIMAL
+    @test !wsw.path_switched
+    @test wsw.path_now === :woodbury
+end
+
+@testitem "hybrid does not switch on a well-conditioned problem" begin
+    using PureIPM, LinearAlgebra, Random
+    Random.seed!(3)
+    n, m = 400, 40
+    A = randn(m, n)
+    ws = setup(A, randn(m), randn(n), fill(-1.0, n), fill(1.0, n))
+    @test ws.hybrid
+    @test solve!(ws) == PureIPM.OPTIMAL
+    @test !ws.path_switched                            # SMW is accurate here; stay on it
+    @test ws.path_now === :woodbury
 end
