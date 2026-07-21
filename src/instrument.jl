@@ -12,10 +12,15 @@ and ship aggregates without any customer data ever leaving the customer site.
 
 Fields: `n`, `m`, `path_initial` (the setup decision), `path_final` (what actually ran at
 the end), `path_switched`, `iters`, `factorizations`, `lambda_work` (the working Tikhonov
-weight after any inertia correction — `> opts.lambda` means correction fired), `resid`,
-`best_iter`, `active_bounds` (count at the RETURNED iterate), `elapsed_ms`, `status`.
+weight after any inertia correction — `> opts.lambda` means correction fired), `resid`, `mu`
+(the RAW complementarity gap per bound pair at the returned iterate), `mu_scale` (the
+`1 + |xᵀc|` it was judged against), `best_iter`, `active_bounds` (count at the RETURNED
+iterate), `elapsed_ms`, `status`.
 
-Valid after `solve!`; on a fresh `Workspace` the counters are zero.
+`resid` is a scaled merit; `mu` and `mu_scale` are reported alongside it so a caller can
+always recover the absolute duality gap (`2n·mu`) rather than having to trust the scaling.
+
+Valid after `solve!`; on a fresh `Workspace` the counters are zero and `resid`/`mu` are `NaN`.
 """
 diagnostics(ws::Workspace) = (
     n = ws.p.n,
@@ -28,6 +33,8 @@ diagnostics(ws::Workspace) = (
     factorizations = ws.factorizations,
     lambda_work = ws.lambda,
     resid = ws.resid,
+    mu = ws.mu_final,
+    mu_scale = ws.mu_scale,
     best_iter = ws.best_iter,
     active_bounds = ws.active_bounds,
     elapsed_ms = ws.elapsed_ms,

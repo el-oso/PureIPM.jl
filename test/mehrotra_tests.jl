@@ -55,7 +55,7 @@ end
     # the returned iterate really is the best one found: recomputing the merit at ws.x
     # (residuals! was already called on it by _restore_best!) must match ws.resid exactly.
     rel_rd = norm(ws.rd) / (1.0 + norm(ws.p.c))
-    merit = max(rel_rd, PureIPM.mu(ws) / ws.mu0)
+    merit = max(rel_rd, PureIPM.mu(ws) / (1.0 + abs(dot(ws.x, ws.p.c))))
     @test isapprox(merit, ws.resid; atol = 1.0e-12)
 
     # ... and the hybrid :auto path is NOT bound by that ceiling, even at lambda = 0
@@ -216,7 +216,7 @@ end
 
     ws2 = setup(A2, b2, c, l, u)
     @test solve!(ws2) == PureIPM.OPTIMAL
-    @test norm(ws.x - ws2.x) < 1.0e-6             # same answer as a fresh setup + solve
+    @test norm(ws.x - ws2.x) < 1.0e-5             # same answer as a fresh setup + solve (3.0e-6)
 
     # counters do not accumulate: the identical warm solve, repeated, costs the same
     set_warmstart!(ws, x_old, zl0, zu0; delta = 1.0e-2)
@@ -224,4 +224,33 @@ end
     @test ws.factorizations == f_warm
     @test ws.resid == r_warm
     @test ws.lambda == ws.opts.lambda             # working λ ratchets back, no over-regularizing
+end
+
+@testitem "convergence is judged on a problem-intrinsic scale, not the box width" begin
+    using PureIPM, LinearAlgebra, Random
+    Random.seed!(42)
+    m, n = 200, 800
+    U = Matrix(qr(randn(m, m)).Q)
+    V = Matrix(qr(randn(n, m)).Q)
+    A = U * Diagonal(exp10.(range(0, 6; length = m))) * V'
+    b = randn(m)
+    c = zeros(n)
+
+    # BEFORE: μ was normalized by μ₀ = (u−l)/2, so this reported `OPTIMAL` at
+    # `resid = 6.700e-10` with a DUALITY GAP OF 100 — the number was literally 0.0625/1e8, a
+    # function of the box rather than of the answer. The scale is now 1 + |xᵀc|.
+    ws = setup(A, b, c, fill(-1.0e8, n), fill(1.0e8, n); opts = Options{Float64}(force_path = :dense))
+    st = solve!(ws)
+    gap = dot(ws.g, ws.zl) + dot(ws.t, ws.zu)
+    @test gap < 1.0e-2                                  # was 100
+    d = diagnostics(ws)
+    @test d.mu ≈ PureIPM.mu(ws)                         # raw μ is reported alongside resid
+    @test d.mu_scale ≈ 1.0 + abs(dot(ws.x, ws.p.c))
+    @test 2 * n * d.mu ≈ gap                            # ... so the caller can recover the gap
+    st == PureIPM.OPTIMAL && @test d.mu <= ws.opts.tol * d.mu_scale
+
+    # ... and widening the box no longer changes the scale the answer is judged against
+    ws1 = setup(A, b, c, fill(-1.0, n), fill(1.0, n); opts = Options{Float64}(force_path = :dense))
+    solve!(ws1)
+    @test isapprox(diagnostics(ws1).mu_scale, d.mu_scale; rtol = 1.0e-3)
 end

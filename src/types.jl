@@ -67,9 +67,10 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat} <: AbstractKKT
     # correction. Both must stay distinct from tmpn, which solve_woodbury! clobbers.
     smw_scr::Vector{T}; smw_del::Vector{T}
     # bookkeeping / instrumentation
-    mu0::T = zero(T)
     iters::Int = 0; factorizations::Int = 0; active_bounds::Int = 0
-    resid::T = zero(T); elapsed_ms::T = zero(T)
+    resid::T = T(NaN); elapsed_ms::T = zero(T)
+    # raw μ and the scale it was judged against, at the RETURNED iterate (see _restore_best!)
+    mu_final::T = T(NaN); mu_scale::T = T(NaN)
     status::Status = MAXITER
     best_merit::T = typemax(T); best_iter::Int = 0
     path_switched::Bool = false; switch_iter::Int = -1; smw_resid::T = zero(T)

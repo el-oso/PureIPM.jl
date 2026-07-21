@@ -45,8 +45,22 @@ function mu(ws::Workspace{T}) where {T}
     return s / (2 * ws.p.n)
 end
 
-"""Scaled stopping test: `‖rd‖/(1+‖c‖) ≤ tol` and `μ/μ₀ ≤ tol`."""
+"""
+    _mu_scale(ws)
+
+Scale the complementarity gap is measured against: `1 + |xᵀc|`, i.e. the magnitude of the
+objective's linear term at the current iterate.
+
+NOT `μ₀`. `initialize!` starts at the box midpoint with `zl = zu = 1`, so `μ₀ = (u−l)/2` and
+`μ/μ₀` is a function of the BOX WIDTH rather than of the answer: measured on `l = −1e8`,
+`u = 1e8`, the solver reported `OPTIMAL` at `resid = 6.7e-10` with a duality gap of 100 — the
+reported number was literally `0.0625/1e8`. `1 + |xᵀc|` is a property of the problem and the
+iterate, so widening the box no longer buys accuracy the solver did not achieve.
+"""
+_mu_scale(ws::Workspace{T}) where {T} = one(T) + abs(dot(ws.x, ws.p.c))
+
+"""Scaled stopping test: `‖rd‖/(1+‖c‖) ≤ tol` and `μ ≤ tol·(1+|xᵀc|)` (see `_mu_scale`)."""
 function converged(ws::Workspace{T}) where {T}
-    gs = ws.mu0 > zero(T) ? ws.mu0 : one(T)
-    return norm(ws.rd) / (one(T) + norm(ws.p.c)) <= ws.opts.tol && mu(ws) / gs <= ws.opts.tol
+    return norm(ws.rd) / (one(T) + norm(ws.p.c)) <= ws.opts.tol &&
+        mu(ws) <= ws.opts.tol * _mu_scale(ws)
 end

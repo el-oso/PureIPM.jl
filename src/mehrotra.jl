@@ -15,6 +15,8 @@ function _reset_counters!(ws::Workspace{T}) where {T}
     ws.factorizations = 0
     ws.active_bounds = 0
     ws.resid = T(NaN)
+    ws.mu_final = T(NaN)
+    ws.mu_scale = T(NaN)
     ws.elapsed_ms = zero(T)
     ws.status = MAXITER
     ws.best_merit = typemax(T)
@@ -173,8 +175,12 @@ end
 
 _scaled_resid(ws::Workspace{T}) where {T} = norm(ws.rd) / (one(T) + norm(ws.p.c))
 
-"""Merit used for best-iterate tracking: `max(rel_rd, μ/μ₀)`; requires prior `residuals!`+`mu0`."""
-_merit(ws::Workspace{T}) where {T} = max(_scaled_resid(ws), mu(ws) / ws.mu0)
+"""
+Merit used for best-iterate tracking: `max(rel_rd, μ/(1+|xᵀc|))`; requires a prior
+`residuals!`. Uses the SAME scale as `converged` so best-iterate selection and the stopping
+test agree.
+"""
+_merit(ws::Workspace{T}) where {T} = max(_scaled_resid(ws), mu(ws) / _mu_scale(ws))
 
 """Snapshot `x, zl, zu` into the `_best` buffers when the current merit improves on `ws.best_merit`."""
 function _update_best!(ws::Workspace{T}) where {T}
@@ -209,6 +215,8 @@ function _restore_best!(ws::Workspace{T}) where {T}
     end
     residuals!(ws)
     ws.resid = ws.best_merit
+    ws.mu_final = mu(ws)
+    ws.mu_scale = _mu_scale(ws)
     ws.iters = ws.best_iter
     nb = 0
     @inbounds for i in eachindex(ws.g)
@@ -253,7 +261,6 @@ function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
     t0 = time_ns()
     warmstart ? _reset_counters!(ws) : initialize!(ws)
     residuals!(ws)
-    ws.mu0 = max(mu(ws), eps(T))
     _update_best!(ws)
 
     for k in 1:ws.opts.max_iter

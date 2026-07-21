@@ -21,7 +21,7 @@
     @test norm(yD - ref) / norm(ref) < 1.0e-12
 end
 
-@testitem "residuals vanish at an analytic optimum and μ scales by μ₀" begin
+@testitem "residuals vanish at an analytic optimum and μ is judged against 1+|xᵀc|" begin
     using PureIPM, LinearAlgebra, Random
     Random.seed!(5)
     n = 12
@@ -52,10 +52,17 @@ end
     @test all(ws.rcl .≈ 2.0)
     @test all(ws.rcu .≈ 4.0)
 
-    ws.mu0 = 3.0e8
-    @test !PureIPM.converged(ws)           # μ/μ₀ = 1e-8 ok, but rd is large
+    # BEFORE: μ was normalized by μ₀ = (u−l)/2, so a wide box bought accuracy the solver
+    # never achieved (measured: OPTIMAL at resid 6.7e-10 with a duality gap of 100 on a
+    # ±1e8 box). The scale is now problem-intrinsic: 1 + |xᵀc|.
+    scale = 1.0 + abs(dot(ws.x, ws.p.c))
+    @test PureIPM._mu_scale(ws) ≈ scale
+    ws.rcl .= 0.4e-8 * scale
+    ws.rcu .= 0.4e-8 * scale               # μ = 0.4e-8·scale ≤ tol·scale
+    @test !PureIPM.converged(ws)           # ... but rd is still large
     ws.rd .= 0.0
     @test PureIPM.converged(ws)
-    ws.mu0 = 3.0e7
-    @test !PureIPM.converged(ws)           # μ/μ₀ = 1e-7 > tol
+    ws.rcl .= 2.0e-8 * scale
+    ws.rcu .= 2.0e-8 * scale               # μ = 2e-8·scale > tol·scale
+    @test !PureIPM.converged(ws)
 end
