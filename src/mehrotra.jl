@@ -1,3 +1,32 @@
+"""
+    _reset_counters!(ws)
+
+Everything `solve!` must forget about the PREVIOUS solve — counters, status, the
+best-iterate record, the path decision, and the working Tikhonov weight. Called
+unconditionally at `solve!` entry (including `warmstart = true`), so a reused workspace can
+never report a stale answer.
+
+`ws.lambda` must ratchet back to `opts.lambda`: one inertia correction otherwise
+over-regularizes every later warm solve. `ws.resid` starts at `NaN`, not `0`, so a solve that
+never records an iterate is distinguishable from a perfect one.
+"""
+function _reset_counters!(ws::Workspace{T}) where {T}
+    ws.iters = 0
+    ws.factorizations = 0
+    ws.active_bounds = 0
+    ws.resid = T(NaN)
+    ws.elapsed_ms = zero(T)
+    ws.status = MAXITER
+    ws.best_merit = typemax(T)
+    ws.best_iter = 0
+    ws.lambda = ws.opts.lambda
+    ws.path_now = ws.woodbury ? :woodbury : :dense
+    ws.path_switched = false
+    ws.switch_iter = -1
+    ws.smw_resid = zero(T)
+    return nothing
+end
+
 """Cold start: `x` at the box midpoint, `zl = zu = 1`, counters cleared."""
 function initialize!(ws::Workspace{T}) where {T}
     l, u = ws.p.l, ws.p.u
@@ -8,19 +37,7 @@ function initialize!(ws::Workspace{T}) where {T}
         ws.zl[i] = one(T)
         ws.zu[i] = one(T)
     end
-    ws.iters = 0
-    ws.factorizations = 0
-    ws.active_bounds = 0
-    ws.resid = zero(T)
-    ws.elapsed_ms = zero(T)
-    ws.status = MAXITER
-    ws.best_merit = typemax(T)
-    ws.best_iter = 0
-    ws.lambda = ws.opts.lambda
-    ws.path_now = ws.woodbury ? :woodbury : :dense
-    ws.path_switched = false
-    ws.switch_iter = -1
-    ws.smw_resid = zero(T)
+    _reset_counters!(ws)
     return nothing
 end
 
@@ -51,19 +68,7 @@ function set_warmstart!(
         ws.zl[i] = max(zl[i], delta)
         ws.zu[i] = max(zu[i], delta)
     end
-    ws.iters = 0
-    ws.factorizations = 0
-    ws.active_bounds = 0
-    ws.resid = zero(T)
-    ws.elapsed_ms = zero(T)
-    ws.status = MAXITER
-    ws.best_merit = typemax(T)
-    ws.best_iter = 0
-    ws.lambda = ws.opts.lambda
-    ws.path_now = ws.woodbury ? :woodbury : :dense
-    ws.path_switched = false
-    ws.switch_iter = -1
-    ws.smw_resid = zero(T)
+    _reset_counters!(ws)
     return ws
 end
 
@@ -230,8 +235,10 @@ stops early with `STAGNATED` rather than running to `MAXITER` on a diverged poin
 Iterates are strictly interior by construction, so an early (`DEADLINE`) return still hands
 back a feasible `x`.
 
-`warmstart = true` skips `initialize!` and starts from whatever `set_warmstart!` (or a prior
-solve) left in `ws`; see `set_warmstart!` for why that is rarely a win.
+`warmstart = true` keeps the ITERATE left by `set_warmstart!` (or by a prior solve) but still
+resets every counter, the status, the best-iterate record, the path decision and the working
+λ (`_reset_counters!`) — so a reused workspace can never report the previous solve's answer.
+See `set_warmstart!` for why warm-starting an IPM is rarely a win.
 
 The problem solved includes the Tikhonov term `½λ‖x‖²` when `opts.lambda > 0` (see `Options`).
 On a hybrid workspace (`force_path = :auto` that chose Woodbury) the path is re-decided by
@@ -244,7 +251,7 @@ A factorization breakdown triggers inertia correction (working λ ×10, up to 6 
 """
 function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
     t0 = time_ns()
-    warmstart || initialize!(ws)
+    warmstart ? _reset_counters!(ws) : initialize!(ws)
     residuals!(ws)
     ws.mu0 = max(mu(ws), eps(T))
     _update_best!(ws)

@@ -181,3 +181,47 @@ end
     @test !ws.path_switched                            # SMW is accurate here; stay on it
     @test ws.path_now === :woodbury
 end
+
+@testitem "a reused workspace never reports the previous solve's answer" begin
+    using PureIPM, LinearAlgebra, Random
+    Random.seed!(21)
+    n, m = 60, 12
+    A = randn(m, n)
+    b = randn(m)
+    c = randn(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+
+    # BEFORE: every reset lived inside initialize!, which `warmstart = true` skipped. Three
+    # consecutive solves on one workspace all reported the FIRST one's iters/best_iter/resid
+    # while `factorizations` accumulated 8 → 12 → 13; and with `ws.p` mutated in place the
+    # stale `best_merit` beat every new merit, so `_restore_best!` restored the PREVIOUS
+    # solve's x and labelled it OPTIMAL (measured ‖x − x_old‖ = 0.0 while the true new answer
+    # was 6.8 away). `solve!` now calls `_reset_counters!` unconditionally.
+    ws = setup(A, b, c, l, u)
+    @test solve!(ws) == PureIPM.OPTIMAL
+    x_old, zl0, zu0 = copy(ws.x), copy(ws.zl), copy(ws.zu)
+
+    # mutate the PROBLEM in place, then warm-restart from the old solution
+    Random.seed!(99)
+    A2 = A .+ 0.1 .* randn(m, n)
+    b2 = b .+ 0.1 .* randn(m)
+    ws.p.A .= A2
+    ws.p.b .= b2
+    ws.p.c .= c .- A2' * b2                       # setup folds b into c
+    set_warmstart!(ws, x_old, zl0, zu0; delta = 1.0e-2)
+    @test solve!(ws; warmstart = true) == PureIPM.OPTIMAL
+    @test norm(ws.x - x_old) > 1.0e-3             # it really re-solved
+    f_warm, r_warm = ws.factorizations, ws.resid
+
+    ws2 = setup(A2, b2, c, l, u)
+    @test solve!(ws2) == PureIPM.OPTIMAL
+    @test norm(ws.x - ws2.x) < 1.0e-6             # same answer as a fresh setup + solve
+
+    # counters do not accumulate: the identical warm solve, repeated, costs the same
+    set_warmstart!(ws, x_old, zl0, zu0; delta = 1.0e-2)
+    @test solve!(ws; warmstart = true) == PureIPM.OPTIMAL
+    @test ws.factorizations == f_warm
+    @test ws.resid == r_warm
+    @test ws.lambda == ws.opts.lambda             # working λ ratchets back, no over-regularizing
+end
