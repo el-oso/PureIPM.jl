@@ -1,0 +1,23 @@
+[deps]
+BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+HPIPM = "3bf0b97c-cc35-4967-a19b-acfa86704cda"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+OSQP = "ab2f91bb-94b4-55e3-9ba0-7f65df51de79"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+PureIPM = "926cb572-f0c1-4917-bfe8-7bd6dc361f34"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+UnicodePlots = "b8865327-cd53-5732-bb35-84acbb429228"
+
+[compat]
+BenchmarkTools = "1.8.0"
+Dates = "1.11.0"
+JSON = "1.6"
+LinearAlgebra = "1.12.0"
+OSQP = "0.8.1"
+Printf = "1.11.0"
+Random = "1.11.0"
+SparseArrays = "1.12.0"
+UnicodePlots = "3.8.4"
