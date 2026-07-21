@@ -61,3 +61,41 @@ end
     PureIPM.assemble_theta!(ws)
     @test all(ws.theta .≈ 2.5 + 1.0e-6)               # zl/g + zu/t + the pinned lambda
 end
+
+@testitem "a hybrid workspace defers Q = AᵀA to the first switch" begin
+    using PureIPM, LinearAlgebra, Random
+    Random.seed!(42)
+    m, n = 60, 240
+    U = Matrix(qr(randn(m, m)).Q)
+    V = Matrix(qr(randn(n, m)).Q)
+    A = U * Diagonal(exp10.(range(0, 6; length = m))) * V'   # cond(A) = 1e6 — forces a switch
+    b = randn(m)
+    c = randn(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+
+    # The dense buffers (2 n×n, ~10 MB at n = 800) and the syrk! forming Q (~2.4 ms at
+    # m = 200, n = 800) are not paid at setup...
+    ws = setup(A, b, c, l, u)
+    @test ws.hybrid
+    @test size(ws.Q) == (0, 0) && size(ws.W) == (0, 0)
+    @test solve!(ws) == PureIPM.OPTIMAL
+    @test ws.path_switched
+    @test size(ws.Q) == (n, n) && size(ws.W) == (n, n)      # ... but they are there once needed
+
+    # ... and forming them at setup instead (the OLD eager behaviour) changes nothing: the
+    # answer is bit-identical.
+    we = setup(A, b, c, l, u)
+    PureIPM._ensure_dense!(we)
+    @test size(we.Q) == (n, n)
+    @test solve!(we) == PureIPM.OPTIMAL
+    @test we.x == ws.x
+    @test we.iters == ws.iters && we.factorizations == ws.factorizations
+
+    # A well-conditioned problem never switches, and never forms Q at all.
+    wn = setup(randn(m, n), randn(m), randn(n), l, u)
+    @test wn.hybrid
+    @test solve!(wn) == PureIPM.OPTIMAL
+    @test !wn.path_switched
+    @test size(wn.Q) == (0, 0) && size(wn.W) == (0, 0)
+end

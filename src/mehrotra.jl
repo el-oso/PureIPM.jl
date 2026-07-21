@@ -125,6 +125,7 @@ function _kkt_solve_checked!(x::Vector{T}, ws::Workspace{T}, rhs::Vector{T}) whe
         end
         return true
     end
+    _ensure_dense!(ws)          # hybrid defers Q = AᵀA to here — the only place it can be needed
     ws.path_now = :dense
     ws.path_switched = true
     ws.switch_iter = ws.iters

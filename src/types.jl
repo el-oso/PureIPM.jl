@@ -118,11 +118,13 @@ solver never needs `b` again (`b` is kept on `LSQBox` only for reference/diagnos
 The factorization path is chosen from the ACTUAL `(m, n) = size(A)` via `prefer_woodbury`
 unless `opts.force_path` overrides it (`:woodbury` or `:dense`).
 
-When `force_path == :auto` picks Woodbury, the workspace is HYBRID: BOTH paths' buffers are
-allocated and `Q = AᵀA` is formed here, so `solve!` can abandon Woodbury mid-solve once its
-SMW recovery stops being accurate (see `solve!`). That costs two extra n×n matrices (~10 MB
-at n = 800) and one `syrk!`. An explicit `force_path = :woodbury` is honoured literally —
-only the Woodbury buffers are allocated and no switch is possible.
+When `force_path == :auto` picks Woodbury, the workspace is HYBRID: `solve!` can abandon
+Woodbury mid-solve once its SMW recovery stops being accurate (see `solve!`). The dense
+buffers that switch needs (two n×n matrices, ~10 MB at n = 800, plus the `syrk!` forming
+`Q = AᵀA`, ~2.4 ms at m = 200, n = 800) are NOT allocated here — `_ensure_dense!` forms them
+at the first switch, so a solve that stays on Woodbury never pays for them. An explicit
+`force_path = :woodbury` is honoured literally: no dense buffers ever, and no switch is
+possible.
 """
 function setup(
         A::Matrix{T}, b::Vector{T}, c::Vector{T}, l::Vector{T}, u::Vector{T};
@@ -146,9 +148,10 @@ function setup(
     tmp = v()
     PureBLAS.gemv!(tmp, A, b; trans = 'T')
     c_eff = c .- tmp
-    dense_bufs = !wood || hybrid
-    Q = dense_bufs ? Matrix{T}(undef, n, n) : Matrix{T}(undef, 0, 0)
-    dense_bufs && PureBLAS.syrk!(Q, A; uplo = 'L', trans = 'T', alpha = one(T), beta = zero(T))
+    # Eager ONLY when the dense path is certain (`wood == false`). A hybrid gets its Q/W from
+    # `_ensure_dense!` at the first switch — see there for why.
+    Q = wood ? Matrix{T}(undef, 0, 0) : Matrix{T}(undef, n, n)
+    wood || PureBLAS.syrk!(Q, A; uplo = 'L', trans = 'T', alpha = one(T), beta = zero(T))
     return Workspace{T}(;
         p = LSQBox{T}(m, n, A, b, c_eff, l, u), opts, woodbury = wood,
         hybrid, path_now = wood ? :woodbury : :dense,
@@ -163,7 +166,7 @@ function setup(
         dx_a = v(), dzl_a = v(), dzu_a = v(), dg_a = v(), dt_a = v(),
         dx_c = v(), dzl_c = v(), dzu_c = v(), dg_c = v(), dt_c = v(),
         Q = Q,
-        W = dense_bufs ? Matrix{T}(undef, n, n) : Matrix{T}(undef, 0, 0),
+        W = wood ? Matrix{T}(undef, 0, 0) : Matrix{T}(undef, n, n),
         AS = wood ? Matrix{T}(undef, m, n) : Matrix{T}(undef, 0, 0),
         M = wood ? Matrix{T}(undef, m, m) : Matrix{T}(undef, 0, 0),
         ym = Vector{T}(undef, wood ? m : 0), tmpn = v(),
