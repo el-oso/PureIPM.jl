@@ -16,7 +16,7 @@ Base.@kwdef struct Options{T <: AbstractFloat}
     max_iter::Int = 50
     gondzio_correctors::Int = 3      # max Gondzio centrality correctors per iteration
     tau::T = T(0.995)
-    budget_ms::T = T(Inf)            # anytime deadline; Inf = run to convergence
+    budget_ms::T = T(Inf)            # anytime deadline on the SOLVE phase only; see below
     force_path::Symbol = :auto       # :auto | :woodbury | :dense — :auto uses prefer_woodbury(m,n)
     stall_window::Int = 3            # consecutive non-improving iters before STAGNATED
     lambda::T = zero(T)              # ABSOLUTE Tikhonov weight; see below. DEFAULT OFF.
@@ -61,6 +61,21 @@ absolute weight is itself part of the model.
 λ is NOT needed for numerical robustness: `_factorize_corrected!` handles a Cholesky
 breakdown solver-side (inertia correction on `ws.lambda`) without changing the answer, and
 the hybrid path guard (`smw_tol`) handles the Woodbury recovery's loss of accuracy as `θ → 0`.
+
+`opts.budget_ms` is an anytime deadline on the **`solve!` iteration loop only** — its clock
+starts at the top of `solve!`, AFTER `setup` has already returned, so it does NOT cover setup
+cost. Measured (n = 800, m = 200, cond(A) = 1e6, `BLAS.set_num_threads(1)`): `setup` is
+**~0.06 ms** on a hybrid workspace that never forms `Q = AᵀA` (the common case — see the lazy
+dense-buffer note on `setup`), but **~2 ms** whenever something forces `Q` to be formed —
+`force_path = :dense`, or a hybrid's first mid-solve switch off Woodbury. A caller budgeting
+END-TO-END wall time must add setup's cost on top of `budget_ms`.
+
+The deadline is checked at loop top AND again after the affine (predictor) solve each
+iteration — not continuously — so a `DEADLINE` return can overshoot `budget_ms`. Worst-case
+overshoot is bounded by the cost of one dense factorization plus one Newton solve (the work
+between the two checks), more if inertia correction retries (`_factorize_corrected!`, up to
+6× on breakdown). The deadline is never interrupted mid-factorization or mid-triangular-solve
+— see `solve!`'s docstring for the exact placement.
 """
 Options
 

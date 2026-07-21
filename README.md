@@ -1,27 +1,74 @@
 # PureIPM.jl
 
-A `juliac --trim`-compatible, single-threaded dense convex QP interior-point
-solver for bounds-only problems:
+A `juliac --trim`-compatible, single-threaded, dense `Float64` interior-point solver, part of
+the **Pure Julia Ecosystem** (siblings: [PureBLAS.jl](https://github.com/el-oso/PureBLAS.jl),
+[PureSparse.jl](https://github.com/el-oso/PureSparse.jl),
+[PureFFT.jl](https://github.com/el-oso/PureFFT.jl)), built on PureBLAS for the dense linear
+algebra. It solves the bounds-only convex QP
 
 ```
-min  ½ xᵀ Q x + cᵀ x
-s.t. l ≤ x ≤ u,   Q ⪰ 0
+min  ½‖Ax − b‖² + ½λ‖x‖² + cᵀx
+s.t. l ≤ x ≤ u
 ```
 
-It uses a Mehrotra predictor-corrector primal-dual interior-point method with
-Gondzio centrality correctors, built on [PureBLAS.jl](https://github.com/el-oso/PureBLAS.jl)
-for the dense linear algebra (Cholesky factorization, matrix-vector products).
+## The distinguishing design choice
 
-**Warm-started solves only.** The solver's time guarantee applies to
-warm-started solves that reuse a factorization/basis from a previous solve of
-a related problem — cold solves are supported for correctness but carry no
-time guarantee.
+PureIPM takes **`A`, not a pre-formed Hessian `Q = AᵀA`**. Forming the Gram matrix squares the
+condition number (`cond(A) = 1e6` → `cond(Q) = 1e12`) and destroys `A`'s low-rank structure.
+Because PureIPM never has to form `Q` unless a factorization path chooses to, it converges on
+rank-deficient, ill-conditioned problems that a solver taking a pre-formed Hessian cannot.
 
-Part of the "Pure" Julia ecosystem alongside
-[PureBLAS.jl](https://github.com/el-oso/PureBLAS.jl),
-[PureSparse.jl](https://github.com/el-oso/PureSparse.jl), and
-[PureFFT.jl](https://github.com/el-oso/PureFFT.jl).
+## How it works
+
+Mehrotra predictor-corrector with Gondzio multiple centrality correctors (default 3, measured
+−20.8% wall time on the target problem class). Two factorization paths are dispatched on `m`:
+Woodbury (`m×m` system) when `m²n + m³/3 < n³/3`, dense Cholesky (`n×n` system) otherwise. On a
+hybrid workspace, an **accuracy-aware mid-solve switch** measures the Woodbury solve's forward
+error via one refinement step and defects permanently to the dense path once it degrades.
+Inertia correction handles Cholesky breakdown; best-iterate tracking with stagnation detection
+returns the best point found rather than wherever a diverging iteration stopped; the deadline
+(`budget_ms`) is an anytime, best-effort bound on the solve phase, checked twice per iteration.
+
+## Honest performance and limitations
+
+Measured on galen (Zen3/AVX2/DDR4, clock-locked), `n = 800`, `cond(A) = 1e6`, unless noted.
+
+- **HPIPM is ~2× faster per iteration** on problems it can solve (4.5–4.6 ms/iter vs our
+  ~9–11 ms). PureIPM is not the faster solver.
+- Our advantage is structural, not speed: taking `A` means never forming a singular Hessian,
+  and stagnation detection stops early on genuinely hard problems. At `cond(A) = 1e12`, full
+  rank: PureIPM returns in 43 ms; HPIPM grinds through 50 iterations / 230 ms to the same
+  objective. Neither converges to tolerance — PureIPM just recognizes it sooner.
+- **Warm starting is available but measured to HURT** at a 20% data perturbation (36.3 ms warm
+  vs 30.2 ms cold) — the barrier has to be re-walked from the pushed-back iterate either way.
+  It helps only for small perturbations (~1e-3). See `set_warmstart!`'s docstring.
+- `λ` (Tikhonov weight) defaults to **0** — it changes the problem being solved, not just its
+  conditioning. On an ill-posed fit, `λ > 0` can move the answer by ~89%. Use `lambda_rel` for
+  a unit-invariant choice if a default is wanted.
+- `budget_ms` bounds only the `solve!` iteration loop, not `setup` — see its docstring for
+  measured setup cost and the worst-case deadline overshoot.
+
+## Quick start
+
+```julia
+using PureIPM, LinearAlgebra
+
+n = 5
+A = Matrix(sqrt(2.0) * I, n, n)                  # any m×n matrix, rank-deficient is fine
+b = zeros(n)
+c = fill(-2.0, n)
+l = fill(-10.0, n)
+u = fill(0.5, n)
+
+ws = setup(A, b, c, l, u)                        # opts = Options{Float64}(...) to override defaults
+status = solve!(ws)                              # OPTIMAL, DEADLINE, MAXITER, STALLED, NOTPOSDEF, STAGNATED
+ws.x                                              # the (possibly best-effort) solution
+diagnostics(ws)                                   # iters, resid, elapsed_ms, path taken, ...
+```
 
 ## Status
 
-Early scaffolding. Not yet functional.
+Functional: 247 passing tests (2 broken by design, on a path documented as unreachable at its
+current tolerance). Single-threaded, `Float64` only, bounds-only constraints — see the source
+docstrings (`Options`, `setup`, `solve!`) for the full set of guarantees and their measured
+costs.

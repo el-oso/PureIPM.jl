@@ -25,6 +25,43 @@ end
     @test ws.elapsed_ms > 0
 end
 
+@testitem "budget_ms overshoot is bounded to about one iteration's cost, not the whole solve" begin
+    using PureIPM, LinearAlgebra, Random
+    Random.seed!(9)
+    m, n = 200, 800
+    U = Matrix(qr(randn(m, m)).Q)
+    V = Matrix(qr(randn(n, m)).Q)
+    S = Diagonal(exp10.(range(0, 6; length = m)))
+    A = U * S * V'                                 # cond(A) = 1e6: dense factorization dominates
+    b = randn(m)
+    c = zeros(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+    opts_budget = Options{Float64}(force_path = :dense, budget_ms = 0.5)   # expires mid-solve
+    opts_1iter = Options{Float64}(force_path = :dense, max_iter = 1)
+
+    # BEFORE the second deadline check (added inside solve!, right after the affine solve),
+    # an iteration begun just under budget ran factorization + affine solve + corrector +
+    # up to 3 Gondzio passes + take_step! to completion before the deadline was noticed again
+    # — unbounded relative to a single iteration's cost. The fix adds a check right after the
+    # affine solve, so overshoot is bounded by roughly one iteration's worth of work.
+    solve!(setup(A, b, c, l, u; opts = opts_1iter))   # warm up compilation
+    iter_ms = minimum(
+        (
+                t0 = time_ns(); solve!(setup(A, b, c, l, u; opts = opts_1iter));
+                (time_ns() - t0) / 1.0e6
+            ) for _ in 1:5
+    )
+
+    ws = setup(A, b, c, l, u; opts = opts_budget)
+    st = solve!(ws)
+    @test st == PureIPM.DEADLINE
+    @test all(ws.x .> l) && all(ws.x .< u)                # returned iterate still strictly feasible
+    # generous multiple of one iteration's cost — not a tight bound, just enough to catch a
+    # regression back to "the whole rest of the iteration ran unbounded"
+    @test ws.elapsed_ms <= opts_budget.budget_ms + 3 * iter_ms
+end
+
 @testitem "unregularized (lambda=0) ill-conditioned problem stagnates cleanly at the old ceiling" begin
     using PureIPM, LinearAlgebra, Random
     Random.seed!(7)

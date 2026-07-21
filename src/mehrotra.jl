@@ -244,6 +244,14 @@ stops early with `STAGNATED` rather than running to `MAXITER` on a diverged poin
 Iterates are strictly interior by construction, so an early (`DEADLINE`) return still hands
 back a feasible `x`.
 
+`ws.opts.budget_ms` is checked twice per iteration — once at loop top, once after the affine
+(predictor) solve — so an iteration that starts just under the deadline cannot run all the way
+through the corrector, the Gondzio passes, and `take_step!` before it is caught. Worst-case
+overshoot past `budget_ms` is bounded by the cost of one dense factorization plus one Newton
+solve (the work between the two checks); an inertia-correction retry (`_factorize_corrected!`,
+up to 6× on breakdown) can push it higher. The deadline is never checked mid-factorization or
+mid-triangular-solve — see `budget_ms`'s docstring in `Options` for why and for measured costs.
+
 `warmstart = true` keeps the ITERATE left by `set_warmstart!` (or by a prior solve) but still
 resets every counter, the status, the best-iterate record, the path decision and the working
 λ (`_reset_counters!`) — so a reused workspace can never report the previous solve's answer.
@@ -329,6 +337,17 @@ function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
             return ws.status
         end
         recover_directions!(ws.dg_a, ws.dt_a, ws.dzl_a, ws.dzu_a, ws, ws.dx_a, ws.ctl, ws.ctu)
+
+        # second deadline check: the top-of-loop check alone lets an iteration that started
+        # just under budget run to completion (factorization + corrector + Gondzio passes,
+        # up to ~3.7 ms + more). `residuals!`/`_update_best!` are NOT repeated here — nothing
+        # has changed `ws.x/g/t/zl/zu` since the top-of-loop call already recorded them.
+        if (time_ns() - t0) / 1.0e6 >= ws.opts.budget_ms
+            ws.status = DEADLINE
+            _restore_best!(ws)
+            ws.elapsed_ms = (time_ns() - t0) / 1.0e6
+            return ws.status
+        end
 
         α_a = _step_length(ws, ws.dg_a, ws.dt_a, ws.dzl_a, ws.dzu_a, one(T))
         σ = min(one(T), (_mu_affine(ws, α_a) / μ)^3)
