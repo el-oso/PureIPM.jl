@@ -1,253 +1,202 @@
-# PureIPM.jl — Design Spec
+# PureIPM.jl — Design Spec (rev 3)
 
-**Date:** 2026-07-21 (rev 2 — after adversarial review + corrected measurements)
-**Status:** proposed (awaiting review)
+**Date:** 2026-07-21
+**Status:** proposed
+**Supersedes:** rev 1 and rev 2, both of which were invalidated by measurement on real data.
 
-## 1. Purpose & hard target
+## 0. What changed and why (read this first)
 
-A **trim-compatible, single-threaded dense convex QP solver** using a primal-dual interior
-point method, in the `Pure*` family (reuses PureBLAS dense Cholesky).
+Revs 1–2 designed around synthetic assumptions. Real customer matrices overturned nearly
+all of them. Every item below is a *measured* reversal, not a preference:
 
-**Governing hard spec** (an existing deployed system):
+| rev 1/2 assumption | measured reality |
+|---|---|
+| `potrf!` F64 n=800 = 5.76 ms; PureBLAS 1.8× slower than OpenBLAS | **2.40 ms**; PureBLAS is **1.46× FASTER**. Rev 1 omitted `BLAS.set_num_threads(1)`, so OpenBLAS spin threads corrupted it. |
+| Float32 factor + F64 refinement is the speed lever | **F32 is dead.** Real cond(Q) ≈ **1e12–6e12** vs F32 ε ≈ 1.2e-7. Validated only on synthetic cond 4–1e6. |
+| Freeze the factorization, correct with PCG | **Harmful.** Real warm-restart PCG counts 2–**200** (stalls). Krylov is a poor fit for a dense operator. |
+| Warm-starting rescues the budget | **IPMs warm-start poorly.** The interior push resets μ ~9 decades; the barrier must be re-walked. Property, not bug. |
+| Repeating structure ⇒ Toeplitz/Kronecker exploit | **All negative.** Toeplitz 0.94, block-Toeplitz 0.53, Kronecker 0.47, displacement rank 118/220. The repetition is a *parameter-layout* periodicity, not matrix-algebra structure. |
+| Cost ≈ #factorizations × factor cost | Ignored dozens of accumulated matvecs across ~30 KKT solves. |
 
-- Solve `min ½xᵀQx + cᵀx s.t. l ≤ x ≤ u` (bounds-only), `Q` **800×800, ~80% dense**.
-- **Under 10 ms** per solve, to **1e-8** KKT accuracy.
-- Target: **old Xeon, Haswell µarch, AVX2 only**, multi-core. *(Exact model TBD from user —
-  needed to pin L3 size and clock; see §12.1.)*
-- **Single-threaded.** Threading is possible but undesirable; fallback only, with sign-off.
-- **`juliac --trim` compatible** solve path.
+**The one lever that survived: `Q` is a Gram matrix `AᵀA` with m < n.** Working from `A`
+directly gives both a 4× speedup (Woodbury) and half the condition number.
 
-> **SCOPE DECISION (rev 2):** the 10 ms budget applies to **warm-started solves only**.
-> Cold solves are supported for correctness but carry **no time guarantee**. This is forced
-> by measurement, not preference — see §3.
+## 1. Purpose & target
 
-## 2. Problem form
+Trim-compatible, single-threaded dense convex QP solver for a **bounds-only** problem
+arising from an underdetermined, ill-posed least-squares fit.
 
 ```
-min  ½ xᵀ Q x + cᵀ x
-s.t. l ≤ x ≤ u          (bounds only)
-     Q ⪰ 0
+min  ½‖Ax − b‖² + cᵀx      s.t.  l ≤ x ≤ u
+  ⇔  min ½xᵀQx + cᵀx,  Q = AᵀA
 ```
 
-LP is the `Q = 0` case. **v1 requires finite `l` and `u`** — infinite bounds are validated
-and rejected at `setup` (see §11); supporting them needs per-variable masking of the
-zl/zu/Θ/μ terms, deferred.
+- **n = 800 fixed** (parameter count, set by the model). **m varies run to run** (available
+  measurements). Examples supplied: n = 119–330, m ≈ 220. Production: n = 800.
+- Target: 10 ms, 1e-8 relative KKT, old Xeon (Haswell, AVX2), single-threaded, `--trim`.
+- **v1 requires finite bounds** (validated at `setup`); infinite bounds deferred.
 
-## 3. Measured anchors (rev 2 — supersedes rev 1, which was wrong)
+## 2. Measured anchors
 
-All single-threaded, n=800, `BLAS.set_num_threads(1)`.
+Single-threaded, `BLAS.set_num_threads(1)` — **mandatory before any timing**.
 
-> **rev 1 was contaminated.** The original benchmark omitted `BLAS.set_num_threads(1)`, so
-> OpenBLAS's idle **spin-wait threads** contended with the single-threaded PureBLAS
-> measurement. It reported potrf! F64 = 5.76 ms and "PureBLAS 1.8× slower than OpenBLAS."
-> Both were wrong. Corrected below. **Always pin BLAS threads before any comparison.**
-
-| kernel | Zen5 (DDR5, AVX-512) | **galen** (Zen3, AVX2, DDR4) |
+| kernel n=800 | Zen5 | galen (Zen3/AVX2/DDR4 — Haswell proxy) |
 |---|---|---|
-| `potrf!` F64 | 2.396 ms (71 GFLOP/s) | 3.662 ms (47 GFLOP/s) |
-| `potrf!` F32 | 1.195 ms (143 GFLOP/s) | **1.953 ms** (87 GFLOP/s) |
-| `symv!` F64 | 24.7 µs (207 GB/s) | **40.4 µs** (126 GB/s) |
-| `gemv!` F64 | 41.6 µs | 58.8 µs |
-| `trsv!` F32 N / T | 15.2 / 22.2 µs | 29.8 / 34.4 µs |
-| **1 PCG iteration** (symv+2 trsv) | 62.1 µs | **104.6 µs** |
-| OpenBLAS `cholesky!` F64 | 3.507 ms | — |
+| `potrf!` F64 | 2.40 ms | **3.60 ms** |
+| `symv!` F64 | 24.7 µs | 40.4 µs |
+| OpenBLAS `cholesky!` F64 | 3.51 ms | — |
 
-**PureBLAS `potrf!` is 1.46× FASTER than OpenBLAS**, consistent with PureBLAS's own
-non-negotiable ≥1.0× gate.
+`symv!` beats `gemv!` by 1.45–1.74× on symmetric `Q`, bit-accurate — always use it.
 
-**`symv!` beats `gemv!` by 1.45–1.74×** on the symmetric `Q` and is bit-accurate
-(rel err 1.5e-15). The matvec **must** use `symv!(...; uplo='L')`.
+**Real data characteristics** (customer examples): cond(Q) 1.0e12–6.0e12; numerical rank at
+1e-8 ≈ 43–54% of n; smooth spectral decay (σ₁ 3.6e7 → σₙ 3.5e-5); density 0.64–0.81.
 
-**Cache residency:** `symv!` holds ~126 GB/s (galen) / ~213 GB/s (Zen5) flat out to
-n≈1600 (20 MB). Our working set is `Q` (5.12 MB F64) + `L32` (2.56 MB F32) ≈ **7.7 MB —
-L3-resident on both**. DRAM generation (DDR4 vs DDR5) is therefore **not** the binding
-factor at this size; L3 bandwidth is.
+### 2.1 Cost model — measured, n=800
 
-### 3.1 Cost model and why cold is out
-
-Per iteration the dominant costs are one `potrf!` (if refactoring) and, per KKT solve,
-`n_pcg` PCG iterations. Mehrotra does 2 KKT solves/iteration plus Gondzio correctors.
-
-| scenario | Zen5 | galen (AVX2/DDR4) | verdict |
+| m | Woodbury ms/iter (galen) | ×12 iters | ≤10 ms |
 |---|---|---|---|
-| cold, refactor every iteration (15 it) | ~22 ms | ~36 ms | ✗ |
-| cold, frozen factor (30 PCG its/solve) | ~57 ms | ~97 ms | ✗ |
-| **warm 3 it, reuse factor across solves** | ~2.3 ms | **~3.9 ms** | ✓ |
-| warm 3 it + 1 refactor | ~3.4 ms | ~5.8 ms | ✓ |
+| 100 | 0.24 | 2.8 | ✅ |
+| 150 | 0.50 | 6.0 | ✅ |
+| **200** | 0.80 | **9.6** | ✅ |
+| 250 | 1.34 | 16.1 | ❌ |
+| 400 | 3.28 | 39.4 | ❌ |
+| dense (any m) | 3.60 | 43.2 | ❌ |
 
-Real Haswell is ~1.5–2.5× slower than galen → warm-start lands **~6–15 ms**. Margin is
-thin; the levers are fewer PCG iterations (μ-scaled inexact tolerance, §5) and never
-refactoring mid-solve.
+**Budget holds for m ≲ 200 at 12 iterations, m ≲ 240 at 8–9.** Woodbury beats dense up to
+m ≈ 420, but beating dense ≠ meeting the deadline.
 
-## 4. Algorithm
+## 3. Algorithm
 
-Infeasible-start primal-dual interior point:
+Infeasible-start primal-dual interior point, **Float64 throughout**:
 
-- **Mehrotra predictor-corrector**: affine step, `σ = (μ_aff/μ)³` (clamped to ≤1), corrector.
-  Both solves reuse the same factorization.
-- **Gondzio multiple centrality correctors** (default on, capped): extra solves against the
-  same factor. **Each corrector solves an INCREMENT system** — see §5.3, this is where rev 1
-  was wrong.
-- **Warm-start is the primary and only time-guaranteed path.** The factorization
-  **persists across solves**: a warm solve reuses the previous solve's factor and normally
-  performs **zero** factorizations. This is the mechanism that makes 10 ms reachable.
-- **Adaptive refactor** only when PCG degrades past a threshold, or on `potrf!` failure.
-- Fraction-to-boundary step lengths; scaled relative stopping (§5.4).
+- **Mehrotra predictor-corrector**: affine step, `σ = min(1, (μ_aff/μ)³)`, corrector. Both
+  solves reuse the iteration's factorization.
+- **Gondzio centrality correctors**: optional, default off (measured near-free to drop, and
+  they cost extra KKT solves against a tight budget). Increment form if enabled (§4.3).
+- **Deadline-aware anytime termination** (§5) — the key robustness property.
+- Fraction-to-boundary steps; scaled stopping (§4.4).
 
-## 5. Linear algebra
+Explicitly **not** used, each ruled out by measurement: mixed precision, PCG/Krylov, frozen
+factorization, warm-start machinery.
 
-Bounds-only ⇒ the Newton system reduces to the SPD
+## 4. Linear algebra
 
-```
-W_k = Q + Θ_k ,    Θᵢ = zlᵢ/gᵢ + zuᵢ/tᵢ ,   g = x−l, t = u−x
-```
-
-Verified derivation (independently re-derived by both reviewers, no sign errors):
+Bounds-only ⇒ the Newton system reduces to the SPD `W = Q + Θ`, `Θᵢ = zlᵢ/gᵢ + zuᵢ/tᵢ`,
+`g = x−l`, `t = u−x`. Verified derivation (re-derived independently by two reviewers):
 
 ```
-(Q + Θ) dx = −rd + rcl_t/g − rcu_t/t
-rd  = Qx + c − zl + zu
+(Q + Θ) dx = −rd + ctl./g − ctu./t          rd = Qx + c − zl + zu
 dg = dx,  dt = −dx
-dzl = (rcl_t − zl∘dg)/g,   dzu = (rcu_t − zu∘dt)/t
+dzl = (ctl − zl∘dg)./g,   dzu = (ctu − zu∘dt)./t
+affine:    ctl = −rcl,  ctu = −rcu
+corrector: ctl = σμ − rcl − dg_aff∘dzl_aff  (likewise ctu)
 ```
 
-### 5.1 Kernels
-- **Matvec: `symv!(y, Q, v; uplo='L')`** then `y .+= Θ.*v`. Never `gemv!` (1.45–1.74× slower).
-- **Factor: `potrf!(L32; uplo='L')` in Float32.**
-- **Backsolve: two `trsv!` (N then T)**, Float32.
+### 4.1 Two factorization paths, dispatched on m at setup
 
-### 5.2 Mixed precision — this part works
-F32 factor + **F64 PCG** on the true `W`. Measured: at κ(W)=5.8e7 the F32-preconditioned
-F64 PCG converges in **2 iterations to 1e-12**.
+**The solver takes `A` (m×n), not a pre-formed `Q`.** This is required for the fast path and
+halves the condition number (cond A ≈ 1e6 vs cond AᵀA ≈ 1e12).
 
-> **rev 1's analysis was wrong.** It claimed convergence "at rate ~κ·u_F32 ~ 10 → stall."
-> That heuristic is not the operative mechanism: the ill-conditioning is **diagonal** (Θ),
-> so under Jacobi scaling the effective condition number is modest, and the F32 Cholesky is
-> backward-stable, so F64 PCG recovers the digits. **Mixed precision is the safe part of
-> this design.** The real risk is *factor staleness* and the *raw budget* (§12).
+- **Woodbury path** (m small): `W⁻¹ = Θ⁻¹ − Θ⁻¹Aᵀ(I + AΘ⁻¹Aᵀ)⁻¹AΘ⁻¹`. Factor the **m×m**
+  matrix `M = I + AΘ⁻¹Aᵀ` via `syrk!` on column-scaled `A`, then `potrf!`. Cost `m²n + m³/3`.
+- **Dense path** (m large): form `Q = AᵀA` once at setup, then `potrf!(Q + Θ)` per iteration.
+  Cost `n³/3`.
 
-**Equilibration:** Jacobi-scale `W` (or Ruiz-equilibrate `Q` once at setup) before the F32
-factor — this is the theoretical basis for the above and is cheap.
+**Dispatch rule** (evaluated at `setup`, from actual dimensions — no guessing):
+`use_woodbury = (m^2*n + m^3/3) < (n^3/3)`, i.e. m ≲ 0.52n.
 
-### 5.3 Gondzio corrector — increment form (rev 1 was wrong 3 ways)
-A corrector solves an **increment** system:
-```
-(Q+Θ) δx = (tl − vl)/g − (tu − vu)/t        # NO −rd term
-δzl = (rcl_t − zl∘δx)/g                      # recovered from δx, not total dx
-dx += δx; dzl += δzl; ...                    # accumulate
-```
-and the direction is **reverted** if the corrector does not improve the step length.
+Because `n` is fixed and `m` varies per run, this self-selects the cheaper path every time.
 
-### 5.4 Inexact PCG and stopping
-- PCG tolerance is **μ-scaled** (`η_k ~ min(0.1, μ)`), not a fixed 1e-10 — inexact-IPM
-  theory permits it and it cuts total matvecs several-fold (directly buys budget).
-- **Hard PCG iteration cap derived from the time budget** (~10), refactor on hit.
-- Stopping: `‖rd‖/(1+‖c‖) ≤ tol` **and** μ scaled by its initial value (not absolute).
-- Guard `μ > 0` before `σ = (μ_aff/μ)³`; clamp `σ ≤ 1`.
+### 4.2 `potrf!` throws
+`PureBLAS.potrf!` raises `PosDefException`; it does not return a flag. Always catch and
+return a status. Never let it escape a trimmed entrypoint.
 
-## 6. Memory & factorization reuse
+### 4.3 Gondzio correctors (only if enabled)
+Increment form: solve `(Q+Θ)δx = (tl−vl)./g − (tu−vu)./t` with **no `−rd` term**, recover
+increments from `δx` alone, accumulate, and **revert** if the step length does not improve.
 
-- One preallocated workspace, **concrete parametric fields**; construct with `@kwdef`
-  (a 34-slot positional constructor edited by hand is a silent-transposition trap).
-- **The factor persists across `solve!` calls** — this is the core mechanism, not an
-  optimization.
-- Zero allocation in the hot loop (StrictMode `@assert_noalloc`). Verified: PureBLAS
-  `potrf!`/`symv!`/`trsv!` are allocation-clean at n=800 (0 net bytes).
+### 4.4 Stopping
+`‖rd‖/(1+‖c‖) ≤ tol` **and** `μ/μ₀ ≤ tol`. Absolute tests are meaningless when σ₁ ≈ 3.6e7.
+Guard `μ > 0` before `σ`; clamp `σ ≤ 1`.
+
+## 5. Deadline-aware anytime termination
+
+IPM iterates are **strictly inside the bounds by construction**, so an early-terminated
+iterate is a feasible, bound-respecting solution — merely less optimal. Therefore:
+
+- `solve!` accepts a **time budget**. It iterates until converged or the budget is spent.
+- Status is `OPTIMAL` or `DEADLINE`; the achieved KKT residual is always reported.
+- Per-iteration cost is predictable from `(m, n)` via §2.1, so the affordable iteration count
+  is estimated at `setup` and the corrector strategy chosen accordingly.
+- **Consequence: the deadline is met for every run at every m.** What degrades with large m
+  is accuracy, not feasibility.
+
+## 6. Memory & reuse
+
+One preallocated workspace, concrete parametric fields, built with `@kwdef`. Buffers sized
+from `(m, n)` at setup. Zero allocation in the hot loop. `Q` (dense path) or the scaled `A`
+and `M` (Woodbury path) are preallocated once; only their contents change per iteration.
 
 ## 7. API
 
-- `PureIPMWorkspace{Tf,Tr}` — `Tf`=Float32 (factor), `Tr`=Float64 (residual/refine).
-- `setup(qp; opts) -> ws` — allocates once, validates bounds finite.
-- `solve!(ws; warmstart=false) -> Status` — concrete signature = the `--trim` entrypoint.
-- `AbstractKKT` TypeContracts contract documents `factorize!`/`solve!` for future backends.
-  **Not a runtime dispatch point** — one concrete type, selected at compile time.
+- `setup(A, b, c, l, u; opts) -> ws` — validates finite bounds, chooses the path, allocates.
+  A `Q`-taking constructor exists for callers that cannot supply `A`, restricted to the
+  dense path (and documented as numerically inferior).
+- `solve!(ws; budget_ms) -> Status` — concrete signature, the `--trim` entrypoint.
+- **Instrumentation (§9):** every solve records `n, m, iterations, achieved residual,
+  active-bound count, path taken, time breakdown`.
 
 ## 8. Trim compatibility
 
-- No `__init__` in PureIPM; concrete fields; no runtime dynamic dispatch or `Dict` selection.
-- `@enum`, `mutable struct`, `Base.@ccallable` all verified trim-safe by review.
-- **Known dependency risk: PureBLAS *has* an `__init__`** (`src/lbt.jl`). PureBLAS ships a
-  `juliac/build.jl` so this likely works, but it must be **smoke-tested in phase 0**, not
-  discovered at the end.
-- `potrf!` **throws `PosDefException`** — must be caught, never allowed to escape a trimmed
-  entrypoint.
-- MOI is **not** trim-compatible → separate non-trim wrapper, off the entrypoint. Deferred.
+No `__init__` in PureIPM; concrete fields; compile-time path selection where possible (the
+m-dispatch happens at `setup`, storing a concrete factorization object). PureBLAS's
+`__init__` is **not a blocker** — it survives `--trim` and is guaranteed to execute first;
+its only cost is being always embedded. **Verified in phase 0:** real `juliac --trim=safe`
+build succeeded, 0 findings from `verify_typeinf_trim`. Open packaging detail: the built
+`.so` exported no symbol — a juliac `--output-lib` question to settle in the trim task.
 
-## 9. Quality wiring
+## 9. Instrumentation (design requirement, not a nicety)
 
-- Runtime deps: `PureBLAS`, `StrictMode`, `TypeContracts`, `LinearAlgebra`.
-- `@assert_noalloc` / `@strict` / `@assert_trim_compatible` on the hot path.
-- `src/contracts.jl` (`@strict_contract`) **and `src/verify.jl` (`@verify_strict`, included
-  last)** — rev 1 listed `verify.jl` but no task created it, so contracts were never enforced.
-- Checks-on `benchmark/audit/` env with `AllocCheck`+`JET`; audit must assert
-  `checks_enabled()` (a vacuous audit is not a pass).
-- **Do not hand-roll `norm`/`dot`.** They allocate 0 bytes, and a naive `sqrt(sum(abs2))`
-  violates PureBLAS's standing overflow-safety rule on residuals with 1e16 dynamic range.
+Several production unknowns (m distribution, active-set size, achievable accuracy, whether
+the deadline binds) cannot be answered before deployment. The solver must therefore emit
+per-solve diagnostics so the unknowns answer themselves from production runs, with only
+aggregates ever leaving the customer site.
 
-## 10. Testing, benchmarks & documentation
+## 10. Quality wiring
 
-### 10.1 Correctness (ReTestItems)
-- Analytic box QPs/LPs; KKT residual; active-bound correctness; frozen vs exact agreement.
-- **Test problems must be spectrum-controlled** (`U*Diagonal(logspace)*U'`). `Q = M*M'+nI`
-  has **cond ≈ 4** — it is not ill-conditioned and makes endgame tests vacuous.
-- `@inferred setup(qp)` — `fieldtype` on a concrete type proves nothing about inference.
-- Cross-check vs **HPIPM.jl and OSQP.jl** (registered, bench/test-only, graceful skip).
-  Compare objective values (ADMM rarely hits 1e-10); require `status == :Solved`.
-- No-alloc test on the hot loop; `TrimCheck` on the entrypoint.
+StrictMode + TypeContracts as runtime deps (PureBLAS.jl template): `@assert_noalloc`,
+`@strict`, `@assert_trim_compatible` on the hot path; `src/contracts.jl` (`@strict_contract`)
+**and `src/verify.jl` (`@verify_strict`, included last)**; checks-on `benchmark/audit/` env
+with AllocCheck+JET; audit must assert `checks_enabled()`.
 
-### 10.2 Performance gate
-- **Warm-start scenario is the gate.** n=800, ~80% dense, 1e-8, single-threaded.
-- **Gate host: galen** (Zen3, **AVX2-only, DDR4**) — a genuine ISA+memory proxy for Haswell.
-  `julia -C haswell` is **not** an acceptable proxy: it changes codegen only, not L3 or
-  bandwidth (measured effect just 1.26× vs a real ~5× gap).
-- Clock-locked via `bench/fleet_freqlock.sh lock`; a run that fails `verify` is discarded.
-- **Turbo is allowed but never relied upon**: gate = locked-clock median; turbo reported
-  separately as bonus.
+**Do not hand-roll `norm`/`dot`** — they allocate 0 bytes, and `sqrt(sum(abs2))` breaks
+overflow safety on residuals with 1e16 dynamic range (also a standing PureBLAS rule).
 
-**The target machine is not accessible — ever.** galen is the only gate, so the Haswell
-derate is an explicit, documented assumption rather than something we can verify:
+## 11. Testing & benchmarks
 
-| | galen (Zen3) | Haswell Xeon (est.) | ratio |
-|---|---|---|---|
-| sustained clock | ~3.6 GHz | ~2.4 GHz | 1.5× |
-| FP/AVX2 IPC | Zen3 | Haswell (lower) | ~1.2× |
-| **L3 bandwidth** (dominates: PCG is bandwidth-bound) | 126 GB/s | ~40–60 GB/s | **2–3×** |
-| **blended derate** | — | — | **1.5–2.5×** |
+- ReTestItems: analytic box QPs/LPs; KKT residual; active-bound correctness; **both paths
+  agree** (Woodbury vs dense on the same problem); deadline termination returns a feasible
+  bounded iterate; `@inferred setup`.
+- Test problems must be **spectrum-controlled** (`U*Diagonal(logspace)*U'`) — `M*M'+nI` has
+  cond ≈ 4 and makes conditioning tests vacuous.
+- Oracles: HPIPM.jl / OSQP.jl, bench-only, graceful skip, compare objectives.
+- **Gate: galen** (Zen3/AVX2/DDR4), clock-locked; `julia -C haswell` is *not* an acceptable
+  proxy (changes codegen only, not L3 or bandwidth). Turbo reported separately, never relied
+  upon. Gate the **m-sweep** at n=800, not a single point.
+- All samples → `bench/results/*.json` with provenance; plots regenerated from JSON only.
 
-**GATE: warm-start median ≤ 4 ms on clock-locked galen** — which yields ≤10 ms on Haswell
-at the 2.5× worst-case derate. Revise this threshold once the Xeon **part number** arrives
-(it pins L3 size and base clock, hence the true derate). If the part has small L3
-(<8 MB) the 7.7 MB working set spills to DDR4 and the derate is worse than 2.5× —
-re-run the §3 cache sweep reasoning at that point.
+## 12. Deferred
 
-### 10.3 Reproducible methodology
-- Every sample → `bench/results/*.json` with host/clock/ISA/Julia provenance.
-- Plots regenerated **from saved JSON only**.
-- `BLAS.set_num_threads(1)` before *any* comparison (the rev-1 lesson).
-- Oracles run when installable, skip gracefully otherwise.
+Sparse backend; general `Gx≤h` / `Ax=b`; MOI/JuMP; multi-threading (undesirable, in reserve);
+infinite bounds; SOCP; GPU; Gondzio on by default.
 
-### 10.4 Documentation
-- **DocumenterVitepress**, deployed via **`DocumenterVitepress.deploydocs`**.
-- Pages: algorithm, API, **trim build**, benchmarks (methodology + locked-vs-turbo).
-- **Coveralls** coverage badge.
+## 13. Open risks
 
-## 11. Deferred (interface preserved, not built)
-
-Sparse `SparseKKT`; general `Gx≤h` / `Ax=b`; dense augmented `sytrf!` (20.9 ms/factor —
-measured, far too slow); MOI/JuMP wrapper; multi-threading; **infinite bounds**; SOCP; GPU.
-
-## 12. Open risks — verify by measurement
-
-1. **Xeon model unknown, and the target is permanently inaccessible.** We can never measure
-   on it, so the 1.5–2.5× derate in §10.2 is an assumption, not a measurement. The **part
-   number** (user to supply) pins L3 size and base clock and lets us tighten it. Until then
-   the galen gate is **≤4 ms**. Risk: if L3 <8 MB the working set spills to DDR4 and the
-   derate exceeds 2.5×.
-2. **PRIMARY — warm-start budget on real Haswell.** Phase-0 must model a *full warm solve*,
-   not one Newton solve (rev 1's go/no-go rule was off by ~30×).
-3. **Factor staleness across solves.** Measured PCG iterations with a frozen factor:
-   matched Θ → 2; frozen μ=1e-6 applied at 1e-8 → 6; frozen μ=1e-2 applied at 1e-8 → **30**.
-   Warm-start keeps Θ close, so 2–6 is the expected regime — **this must be validated on
-   real perturbed-problem sequences**, not synthetic Θ jumps.
-4. PureBLAS `__init__` trim-safety — smoke-test in phase 0.
-5. `potrf!` F32 breakdown on a PSD-but-singular `Q` — needs regularization + catch.
+1. **m distribution in production is unknown** — mitigated by the anytime design (§5) and
+   instrumentation (§9) rather than by guessing.
+2. **Customer data must never enter VCS.** `examples/` and `*.ser` are gitignored.
+3. Whether the pipeline can supply `A` rather than `Q` — determines whether the fast path is
+   reachable at all.
+4. Explicit Tikhonov regularization is likely worth more than any solver optimization
+   (better conditioned, more reproducible, faster) — a modeling recommendation, out of scope
+   for v1 but recorded here.
