@@ -20,7 +20,7 @@ Base.@kwdef struct Options{T <: AbstractFloat}
     force_path::Symbol = :auto       # :auto | :woodbury | :dense — :auto uses prefer_woodbury(m,n)
     stall_window::Int = 3            # consecutive non-improving iters before STAGNATED
     lambda::T = T(1.0e-6)            # Tikhonov weight; see below. 0 = unregularized
-    smw_tol::T = T(1.0e-9)           # scaled residual above which :auto abandons Woodbury
+    smw_tol::T = T(1.0e-8)           # RELATIVE FORWARD ERROR above which :auto drops Woodbury
 end
 
 """
@@ -49,7 +49,6 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat} <: AbstractKKT
     woodbury::Bool                   # the SETUP decision; fixed. `path_now` is what runs.
     hybrid::Bool                     # both paths' buffers allocated → switching is possible
     path_now::Symbol                 # :woodbury | :dense — the path used by the NEXT solve
-    qnorm::T                         # ‖Q‖₂ estimate (power iteration at setup); 0 if !hybrid
     # iterates
     x::Vector{T}; g::Vector{T}; t::Vector{T}; zl::Vector{T}; zu::Vector{T}
     # best-iterate snapshot (see solve!)
@@ -64,6 +63,9 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat} <: AbstractKKT
     Q::Matrix{T}; W::Matrix{T}
     # woodbury path
     AS::Matrix{T}; M::Matrix{T}; ym::Vector{T}; tmpn::Vector{T}
+    # `smw_fwderr!` scratch: smw_scr holds the solve residual, smw_del the refinement
+    # correction. Both must stay distinct from tmpn, which solve_woodbury! clobbers.
+    smw_scr::Vector{T}; smw_del::Vector{T}
     # bookkeeping / instrumentation
     mu0::T = zero(T)
     iters::Int = 0; factorizations::Int = 0; active_bounds::Int = 0
@@ -91,11 +93,6 @@ allocated and `Q = AᵀA` is formed here, so `solve!` can abandon Woodbury mid-s
 SMW recovery stops being accurate (see `solve!`). That costs two extra n×n matrices (~10 MB
 at n = 800) and one `syrk!`. An explicit `force_path = :woodbury` is honoured literally —
 only the Woodbury buffers are allocated and no switch is possible.
-
-`ws.qnorm` is a `‖Q‖₂` estimate used as the scale in the SMW residual test. It is computed
-by 20 power iterations on `v ← Aᵀ(Av)` (i.e. `σmax(A)²`) rather than by a cheap bound such as
-`n·max(diag Q)`: that bound overestimates by up to a factor `n`, which would deflate the
-scaled residual and make the switch fire too late. Only computed when hybrid.
 """
 function setup(
         A::Matrix{T}, b::Vector{T}, c::Vector{T}, l::Vector{T}, u::Vector{T};
@@ -119,7 +116,6 @@ function setup(
     return Workspace{T}(;
         p = LSQBox{T}(m, n, A, b, c_eff, l, u), opts, woodbury = wood,
         hybrid, path_now = wood ? :woodbury : :dense,
-        qnorm = hybrid ? _qnorm_est(A) : zero(T),
         x = v(), g = v(), t = v(), zl = v(), zu = v(),
         x_best = v(), zl_best = v(), zu_best = v(),
         rd = v(), rcl = v(), rcu = v(), ctl = v(), ctu = v(),
@@ -131,23 +127,8 @@ function setup(
         AS = wood ? Matrix{T}(undef, m, n) : Matrix{T}(undef, 0, 0),
         M = wood ? Matrix{T}(undef, m, m) : Matrix{T}(undef, 0, 0),
         ym = Vector{T}(undef, wood ? m : 0), tmpn = v(),
+        smw_scr = v(), smw_del = v(),
     )
 end
 
 uses_woodbury(ws::Workspace) = ws.woodbury
-
-"""`σmax(A)² ≈ ‖AᵀA‖₂` by 20 power iterations on `v ← Aᵀ(Av)`. Setup-only, O(20mn)."""
-function _qnorm_est(A::Matrix{T}) where {T}
-    m, n = size(A)
-    v = fill(one(T) / sqrt(T(n)), n)
-    w = Vector{T}(undef, m)
-    λ = zero(T)
-    for _ in 1:20
-        PureBLAS.gemv!(w, A, v)
-        PureBLAS.gemv!(v, A, w; trans = 'T')
-        λ = norm(v)
-        λ > zero(T) || return zero(T)
-        v ./= λ
-    end
-    return λ
-end

@@ -91,15 +91,16 @@ end
 `kkt_solve!`, plus the accuracy guard that makes `force_path = :auto` safe.
 
 The SMW recovery `x = Θ⁻¹r − Θ⁻¹AᵀM⁻¹AΘ⁻¹r` is NOT backward stable: it is accurate while θ
-is large but cancels catastrophically once θ collapses in the IPM endgame (measured on the
-cond(A) = 1e6 test problem: scaled residual 4e5 — zero correct digits. Iterative refinement
-DIVERGES there, 4e5 → 3.8e12, so refining is not an option).
+is large but cancels catastrophically once θ collapses in the IPM endgame.
 
 So the path is chosen by MEASUREMENT, per solve, not by the flop-count heuristic alone:
-after every Woodbury solve the scaled residual is computed (`smw_residual`, one extra
-matvec) and if it exceeds `opts.smw_tol` the workspace switches to the dense Cholesky path
-PERMANENTLY for the rest of this solve, refactorizes, and redoes this same Newton solve.
-It never switches back — the residual only degrades as θ collapses further.
+after every Woodbury solve `smw_fwderr!` estimates the RELATIVE FORWARD ERROR of `x` by one
+step of iterative refinement, and if it exceeds `opts.smw_tol` the workspace switches to the
+dense Cholesky path PERMANENTLY for the rest of this solve, refactorizes, and redoes this
+same Newton solve. It never switches back — accuracy only degrades as θ collapses further.
+
+When the estimate PASSES, the refinement correction is applied (`x .+= δ`) rather than
+discarded: it is already computed, and it improves the accepted direction by 100–500×.
 
 Only possible on a hybrid workspace (`force_path = :auto` that chose Woodbury, so both
 paths' buffers exist). An explicit `force_path = :woodbury` is honoured literally and never
@@ -110,8 +111,13 @@ Returns `false` only if the post-switch dense factorization fails outright.
 function _kkt_solve_checked!(x::Vector{T}, ws::Workspace{T}, rhs::Vector{T}) where {T}
     kkt_solve!(x, ws, rhs)
     (ws.hybrid && ws.path_now === :woodbury) || return true
-    ws.smw_resid = smw_residual(ws, x, rhs)
-    ws.smw_resid <= ws.opts.smw_tol && return true
+    ws.smw_resid = smw_fwderr!(ws.smw_del, ws, x, rhs, ws.smw_scr)
+    if ws.smw_resid <= ws.opts.smw_tol
+        @inbounds @simd for i in eachindex(x)
+            x[i] += ws.smw_del[i]
+        end
+        return true
+    end
     ws.path_now = :dense
     ws.path_switched = true
     ws.switch_iter = ws.iters
