@@ -6,7 +6,7 @@ best-iterate record, the path decision, and the working Tikhonov weight. Called
 unconditionally at `solve!` entry (including `warmstart = true`), so a reused workspace can
 never report a stale answer.
 
-`ws.lambda` must ratchet back to `opts.lambda`: one inertia correction otherwise
+`ws.lambda` must ratchet back to `ws.lambda_prob`: one inertia correction otherwise
 over-regularizes every later warm solve. `ws.resid` starts at `NaN`, not `0`, so a solve that
 never records an iterate is distinguishable from a perfect one.
 """
@@ -21,7 +21,7 @@ function _reset_counters!(ws::Workspace{T}) where {T}
     ws.status = MAXITER
     ws.best_merit = typemax(T)
     ws.best_iter = 0
-    ws.lambda = ws.opts.lambda
+    ws.lambda = ws.lambda_prob
     ws.path_now = ws.woodbury ? :woodbury : :dense
     ws.path_switched = false
     ws.switch_iter = -1
@@ -140,7 +140,7 @@ Clobbers `ws.tmpn` (and `ws.ym` on the Woodbury path); costs one `qmul!`.
 """
 function _rd_norm_after(ws::Workspace{T}, α::T) where {T}
     qmul!(ws.tmpn, ws, ws.dx)
-    λ = ws.opts.lambda
+    λ = ws.lambda_prob
     s = zero(T)
     @inbounds @simd for i in eachindex(ws.rd)
         r = ws.rd[i] + α * (ws.tmpn[i] + λ * ws.dx[i] - ws.dzl[i] + ws.dzu[i])
@@ -248,7 +248,7 @@ resets every counter, the status, the best-iterate record, the path decision and
 λ (`_reset_counters!`) — so a reused workspace can never report the previous solve's answer.
 See `set_warmstart!` for why warm-starting an IPM is rarely a win.
 
-The problem solved includes the Tikhonov term `½λ‖x‖²` when `opts.lambda > 0` (see `Options`).
+The problem solved includes the Tikhonov term `½λ‖x‖²` when `ws.lambda_prob > 0` (see `Options`).
 On a hybrid workspace (`force_path = :auto` that chose Woodbury) the path is re-decided by
 measurement at every Newton solve — see `_kkt_solve_checked!`. `ws.path_switched` /
 `ws.switch_iter` record whether and when the solver abandoned Woodbury for dense.

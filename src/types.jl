@@ -19,24 +19,38 @@ Base.@kwdef struct Options{T <: AbstractFloat}
     budget_ms::T = T(Inf)            # anytime deadline; Inf = run to convergence
     force_path::Symbol = :auto       # :auto | :woodbury | :dense — :auto uses prefer_woodbury(m,n)
     stall_window::Int = 3            # consecutive non-improving iters before STAGNATED
-    lambda::T = T(1.0e-6)            # Tikhonov weight; see below. 0 = unregularized
+    lambda::T = zero(T)              # ABSOLUTE Tikhonov weight; see below. DEFAULT OFF.
+    lambda_rel::T = zero(T)          # RELATIVE Tikhonov weight, × tr(Q)/n. Unit-invariant.
     smw_tol::T = T(1.0e-8)           # RELATIVE FORWARD ERROR above which :auto drops Woodbury
 end
 
 """
-`opts.lambda` adds a Tikhonov term to the PROBLEM, not to the solver:
+`opts.lambda` / `opts.lambda_rel` add a Tikhonov term to the PROBLEM, not to the solver:
 
-    min ½‖Ax − b‖² + ½λ‖x‖² + cᵀx    s.t. l ≤ x ≤ u
+    min ½‖Ax − b‖² + ½λ‖x‖² + cᵀx    s.t. l ≤ x ≤ u,   λ = lambda + lambda_rel · tr(Q)/n
 
 so the effective Hessian is `Q + λI` and the dual residual is `rd = Qx + λx + c − zl + zu`.
 Being a problem term makes the regularization consistent by construction — there is no
 inconsistency to thread through the two KKT paths, since `Q + λI + Θ` is just `θ ← θ + λ`.
+The effective weight is computed once at `setup` and kept as `ws.lambda_prob`.
 
-This is a modelling choice and it changes the answer: for the ill-posed fits this solver
-targets (`rank(AᵀA) = m < n`, `cond(Q) ≈ 1e12`) it is the appropriate one — it makes `Q + λI`
-positive definite, removes the Cholesky breakdown on the dense path, and removes the
-catastrophic cancellation in the Woodbury recovery as `θ → 0`. `lambda = 0` recovers the
-exact unregularized problem (and its ~1e-4 accuracy ceiling on that problem class).
+**`λ > 0` CHANGES THE PROBLEM BEING SOLVED, and both weights default to zero.** Choosing a
+regularization strength on an ill-posed inverse problem is a modelling decision that belongs
+to the caller, not to a solver default. Measured on the target class (m = 220, n = 800,
+σ(A)² ∈ [1e-12, 1], box ±1e4), the OLD default `lambda = 1e-6` damped 110 of 220 singular
+directions: `‖x‖` went 2.61e5 → 2556 (relative bias 0.999) and the misfit `‖Ax−b‖` rose 76%.
+It was also not unit-invariant — scaling `A, b` by 100 is the same physical problem, yet the
+relative bias moved from 4.5e-1 to 3.3e-4 (box ±1e2), i.e. the amount of regularization
+depended on the units the data happened to be measured in.
+
+`lambda_rel` exists for callers who do want a default: it is scaled by `tr(Q)/n`, the mean
+eigenvalue of `Q = AᵀA`, which carries the same units as `λ`, so `lambda_rel = 1e-8` means
+the same thing regardless of how `A` and `b` are scaled. Prefer it to `lambda` unless the
+absolute weight is itself part of the model.
+
+λ is NOT needed for numerical robustness: `_factorize_corrected!` handles a Cholesky
+breakdown solver-side (inertia correction on `ws.lambda`) without changing the answer, and
+the hybrid path guard (`smw_tol`) handles the Woodbury recovery's loss of accuracy as `θ → 0`.
 """
 Options
 
@@ -74,8 +88,10 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat} <: AbstractKKT
     status::Status = MAXITER
     best_merit::T = typemax(T); best_iter::Int = 0
     path_switched::Bool = false; switch_iter::Int = -1; smw_resid::T = zero(T)
-    # working Tikhonov weight: starts at opts.lambda, inflated ×10 per inertia-correction retry
-    lambda::T = opts.lambda
+    # the PROBLEM's Tikhonov weight: opts.lambda + opts.lambda_rel * tr(Q)/n, fixed at setup
+    lambda_prob::T
+    # working weight: starts at lambda_prob, inflated ×10 per inertia-correction retry
+    lambda::T = lambda_prob
 end
 
 """
@@ -123,6 +139,9 @@ function setup(
     return Workspace{T}(;
         p = LSQBox{T}(m, n, A, b, c_eff, l, u), opts, woodbury = wood,
         hybrid, path_now = wood ? :woodbury : :dense,
+        # tr(Q)/n = ‖A‖_F²/n, the mean eigenvalue of Q — same units as λ, so lambda_rel is
+        # unit-invariant. O(mn), and Q is not needed (it may not even be formed).
+        lambda_prob = opts.lambda + opts.lambda_rel * sum(abs2, A) / n,
         x = v(), g = v(), t = v(), zl = v(), zu = v(),
         x_best = v(), zl_best = v(), zu_best = v(),
         rd = v(), rcl = v(), rcu = v(), ctl = v(), ctu = v(),

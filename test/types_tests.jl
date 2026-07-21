@@ -43,3 +43,40 @@ end
     @test_throws ArgumentError setup(A, b, cnan, l, u)
     @test setup(A, b, c, l, u) isa Workspace{Float64}     # the finite case still works
 end
+
+@testitem "lambda defaults OFF and lambda_rel is unit-invariant" begin
+    using PureIPM, LinearAlgebra, Random
+    # BEFORE: `lambda` defaulted to 1e-6, which silently changed the answer. Measured on the
+    # target class (m=220, n=800, σ(A)² ∈ [1e-12,1], box ±1e4) it damped 110/220 singular
+    # directions: ‖x‖ 2.61e5 → 2556 (relative bias 0.999), misfit +76%. And it was not
+    # unit-invariant — scaling A, b by 100 moved the relative bias from 4.5e-1 to 3.3e-4 on
+    # the ±1e2 box, i.e. the same physical problem got a different amount of regularization
+    # depending on the units. `lambda_rel` is scaled by tr(Q)/n and does not have that flaw.
+    Random.seed!(42)
+    m, n = 40, 100
+    A = randn(m, n)
+    b = randn(m)
+    c = zeros(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+
+    @test iszero(Options{Float64}().lambda)                 # default OFF
+    @test iszero(Options{Float64}().lambda_rel)
+    @test iszero(setup(A, b, c, l, u).lambda_prob)          # ... so the problem is unmodified
+
+    qscale = sum(abs2, A) / n                               # tr(Q)/n
+    o = Options{Float64}(lambda = 1.0e-7, lambda_rel = 1.0e-8)
+    ws = setup(A, b, c, l, u; opts = o)
+    @test ws.lambda_prob ≈ 1.0e-7 + 1.0e-8 * qscale
+    @test ws.lambda == ws.lambda_prob                       # working λ starts there
+    @test diagnostics(ws).lambda_prob == ws.lambda_prob
+
+    # unit invariance: scaling A, b by s is the same physical problem, and lambda_rel scales
+    # with it (lambda does not).
+    s = 100.0
+    orel = Options{Float64}(lambda_rel = 1.0e-8)
+    w1 = setup(A, b, c, l, u; opts = orel)
+    w2 = setup(s .* A, s .* b, c, l, u; opts = orel)
+    @test w2.lambda_prob / w1.lambda_prob ≈ s^2             # tracks the Hessian's units
+    @test w2.lambda_prob / (sum(abs2, s .* A) / n) ≈ w1.lambda_prob / (sum(abs2, A) / n)
+end

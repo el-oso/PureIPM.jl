@@ -50,11 +50,14 @@ end
     n = 6
     A = randn(3, n)
     z = zeros(n)
-    ws = setup(A, zeros(3), z, fill(-1.0, n), fill(1.0, n))
+    ws = setup(
+        A, zeros(3), z, fill(-1.0, n), fill(1.0, n);
+        opts = Options{Float64}(lambda = 1.0e-6)   # PINNED: lambda defaults to 0 (see Options)
+    )
     ws.zl .= 2.0
     ws.zu .= 6.0
     ws.g .= 4.0
     ws.t .= 3.0
     PureIPM.assemble_theta!(ws)
-    @test all(ws.theta .≈ 2.5 + 1.0e-6)               # zl/g + zu/t + default lambda
+    @test all(ws.theta .≈ 2.5 + 1.0e-6)               # zl/g + zu/t + the pinned lambda
 end

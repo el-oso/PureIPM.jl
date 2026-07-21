@@ -93,10 +93,10 @@ end
     l = fill(-1.0, n)
     u = fill(1.0, n)
 
-    # Default lambda = 1e-6, on the Cholesky path. MEASURED: OPTIMAL in 5 iterations at
+    # lambda PINNED to 1e-6 (it defaults to 0 — see Options), on the Cholesky path. MEASURED: OPTIMAL in 5 iterations at
     # 1.9e-9, with inertia correction lifting the working λ to 1e-4 to get past the
     # breakdown of Q + Θ (Q is rank m < n, so Q + Θ is numerically singular at λ = 0).
-    ws = setup(A, b, c, l, u; opts = Options{Float64}(force_path = :dense))
+    ws = setup(A, b, c, l, u; opts = Options{Float64}(lambda = 1.0e-6, force_path = :dense))
     @test solve!(ws) == PureIPM.OPTIMAL
     @test ws.resid < 1.0e-7
     @test all(ws.x .> l) && all(ws.x .< u)
@@ -108,7 +108,7 @@ end
     # multiplying A's 1e12 spread), so the Newton direction has no correct digits.
     # Iterative refinement was tried and DIVERGES here (relres 4e5 → 3.8e12 over 5 passes).
     # Left broken deliberately: the fix is a path-selection policy decision, not a patch.
-    wsw = setup(A, b, c, l, u; opts = Options{Float64}(force_path = :woodbury))
+    wsw = setup(A, b, c, l, u; opts = Options{Float64}(lambda = 1.0e-6, force_path = :woodbury))
     @test_broken solve!(wsw) == PureIPM.OPTIMAL
 end
 
@@ -223,7 +223,7 @@ end
     @test solve!(ws; warmstart = true) == PureIPM.OPTIMAL
     @test ws.factorizations == f_warm
     @test ws.resid == r_warm
-    @test ws.lambda == ws.opts.lambda             # working λ ratchets back, no over-regularizing
+    @test ws.lambda == ws.lambda_prob             # working λ ratchets back, no over-regularizing
 end
 
 @testitem "convergence is judged on a problem-intrinsic scale, not the box width" begin

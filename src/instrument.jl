@@ -12,7 +12,8 @@ and ship aggregates without any customer data ever leaving the customer site.
 
 Fields: `n`, `m`, `path_initial` (the setup decision), `path_final` (what actually ran at
 the end), `path_switched`, `iters`, `factorizations`, `lambda_work` (the working Tikhonov
-weight after any inertia correction — `> opts.lambda` means correction fired), `resid`, `mu`
+weight after any inertia correction — `> lambda_prob` means correction fired), `lambda_prob`
+(the PROBLEM's effective λ = `opts.lambda + opts.lambda_rel·tr(Q)/n`), `resid`, `mu`
 (the RAW complementarity gap per bound pair at the returned iterate), `mu_scale` (the
 `1 + |xᵀc|` it was judged against), `best_iter`, `active_bounds` (count at the RETURNED
 iterate), `elapsed_ms`, `status`.
@@ -31,6 +32,7 @@ diagnostics(ws::Workspace) = (
     switch_iter = ws.switch_iter,
     iters = ws.iters,
     factorizations = ws.factorizations,
+    lambda_prob = ws.lambda_prob,
     lambda_work = ws.lambda,
     resid = ws.resid,
     mu = ws.mu_final,
