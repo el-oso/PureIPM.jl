@@ -1,0 +1,278 @@
+{
+  "condA": 1.0e6,
+  "lambda": 1.0e-6,
+  "n": 800,
+  "provenance": {
+    "blas_threads": 1,
+    "cpu": "znver5",
+    "host": "neuromancer",
+    "julia": "1.12.6",
+    "timestamp": "2026-07-21T21:09:03.660"
+  },
+  "results": [
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 100,
+      "ms": 9.898373,
+      "ms_per_iter": 3.2994576666666666,
+      "n": 800,
+      "path": "auto",
+      "resid": 2.3840573713334652e-6,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 5,
+      "m": 100,
+      "ms": 22.949132,
+      "ms_per_iter": 4.5898264,
+      "n": 800,
+      "path": "auto",
+      "resid": 5.983195921772659e-11,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 5,
+      "m": 100,
+      "ms": 21.915899,
+      "ms_per_iter": 4.3831798,
+      "n": 800,
+      "path": "auto",
+      "resid": 5.983195921772659e-11,
+      "status": "OPTIMAL"
+    },
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 100,
+      "ms": 1.418307,
+      "ms_per_iter": 0.472769,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 0.0001543172762961215,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 3,
+      "m": 100,
+      "ms": 2.25495,
+      "ms_per_iter": 0.75165,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 0.0001543172762961215,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 3,
+      "m": 100,
+      "ms": 2.703744,
+      "ms_per_iter": 0.9012479999999999,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 0.0001543172762961215,
+      "status": "STAGNATED"
+    },
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 200,
+      "ms": 15.394457,
+      "ms_per_iter": 5.131485666666666,
+      "n": 800,
+      "path": "auto",
+      "resid": 2.506604464924763e-6,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 5,
+      "m": 200,
+      "ms": 28.604336,
+      "ms_per_iter": 5.7208672,
+      "n": 800,
+      "path": "auto",
+      "resid": 6.342610212497154e-11,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 5,
+      "m": 200,
+      "ms": 28.274446,
+      "ms_per_iter": 5.6548892,
+      "n": 800,
+      "path": "auto",
+      "resid": 6.342610212497154e-11,
+      "status": "OPTIMAL"
+    },
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 200,
+      "ms": 4.386388,
+      "ms_per_iter": 1.4621293333333334,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 9.834422617183645e-5,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 3,
+      "m": 200,
+      "ms": 7.354109,
+      "ms_per_iter": 2.451369666666667,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 9.834422617183645e-5,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 3,
+      "m": 200,
+      "ms": 8.84943,
+      "ms_per_iter": 2.94981,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 9.834422617183645e-5,
+      "status": "STAGNATED"
+    },
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 400,
+      "ms": 34.862553,
+      "ms_per_iter": 11.620851,
+      "n": 800,
+      "path": "auto",
+      "resid": 5.392822973904293e-6,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 5,
+      "m": 400,
+      "ms": 50.307485,
+      "ms_per_iter": 10.061497,
+      "n": 800,
+      "path": "auto",
+      "resid": 1.3746514469642154e-10,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 5,
+      "m": 400,
+      "ms": 48.968827,
+      "ms_per_iter": 9.7937654,
+      "n": 800,
+      "path": "auto",
+      "resid": 1.3746514469642154e-10,
+      "status": "OPTIMAL"
+    },
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 400,
+      "ms": 16.979177,
+      "ms_per_iter": 5.659725666666667,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 9.204841157301839e-5,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 3,
+      "m": 400,
+      "ms": 28.392117,
+      "ms_per_iter": 9.464039,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 9.204841157301839e-5,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 3,
+      "m": 400,
+      "ms": 33.842736,
+      "ms_per_iter": 11.280912,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 9.204841157301839e-5,
+      "status": "STAGNATED"
+    },
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 600,
+      "ms": 28.178865,
+      "ms_per_iter": 9.392954999999999,
+      "n": 800,
+      "path": "auto",
+      "resid": 2.1001636589143813e-5,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 5,
+      "m": 600,
+      "ms": 40.933409,
+      "ms_per_iter": 8.186681799999999,
+      "n": 800,
+      "path": "auto",
+      "resid": 1.5729667319472e-5,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 10,
+      "m": 600,
+      "ms": 64.04667,
+      "ms_per_iter": 6.404667000000001,
+      "n": 800,
+      "path": "auto",
+      "resid": 1.1082332915086918e-5,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 3,
+      "iters_used": 3,
+      "m": 600,
+      "ms": 40.17406,
+      "ms_per_iter": 13.391353333333333,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 0.00010687676698448569,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 5,
+      "iters_used": 3,
+      "m": 600,
+      "ms": 65.564854,
+      "ms_per_iter": 21.854951333333332,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 0.00010687676698448569,
+      "status": "MAXITER"
+    },
+    {
+      "budget": 10,
+      "iters_used": 3,
+      "m": 600,
+      "ms": 79.828645,
+      "ms_per_iter": 26.609548333333333,
+      "n": 800,
+      "path": "woodbury",
+      "resid": 0.00010687676698448569,
+      "status": "STAGNATED"
+    }
+  ]
+}
