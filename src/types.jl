@@ -9,7 +9,7 @@ struct LSQBox{T <: AbstractFloat}
     u::Vector{T}
 end
 
-@enum Status OPTIMAL DEADLINE MAXITER STALLED NOTPOSDEF
+@enum Status OPTIMAL DEADLINE MAXITER STALLED NOTPOSDEF STAGNATED
 
 Base.@kwdef struct Options{T <: AbstractFloat}
     tol::T = T(1.0e-8)
@@ -18,6 +18,7 @@ Base.@kwdef struct Options{T <: AbstractFloat}
     tau::T = T(0.995)
     budget_ms::T = T(Inf)            # anytime deadline; Inf = run to convergence
     force_path::Symbol = :auto       # :auto | :woodbury | :dense — :auto uses prefer_woodbury(m,n)
+    stall_window::Int = 3            # consecutive non-improving iters before STAGNATED
 end
 
 """`woodbury` is decided at setup from the ACTUAL (m,n) — n fixed, m varies per run."""
@@ -29,6 +30,8 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat}
     woodbury::Bool
     # iterates
     x::Vector{T}; g::Vector{T}; t::Vector{T}; zl::Vector{T}; zu::Vector{T}
+    # best-iterate snapshot (see solve!)
+    x_best::Vector{T}; zl_best::Vector{T}; zu_best::Vector{T}
     # residuals / targets
     rd::Vector{T}; rcl::Vector{T}; rcu::Vector{T}; ctl::Vector{T}; ctu::Vector{T}
     theta::Vector{T}; rhs::Vector{T}
@@ -44,6 +47,7 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat}
     iters::Int = 0; factorizations::Int = 0; active_bounds::Int = 0
     resid::T = zero(T); elapsed_ms::T = zero(T)
     status::Status = MAXITER
+    best_merit::T = typemax(T); best_iter::Int = 0
 end
 
 """
@@ -78,6 +82,7 @@ function setup(
     return Workspace{T}(;
         p = LSQBox{T}(m, n, A, b, c_eff, l, u), opts, woodbury = wood,
         x = v(), g = v(), t = v(), zl = v(), zu = v(),
+        x_best = v(), zl_best = v(), zu_best = v(),
         rd = v(), rcl = v(), rcu = v(), ctl = v(), ctu = v(),
         theta = v(), rhs = v(),
         dx = v(), dzl = v(), dzu = v(), dg = v(), dt = v(),

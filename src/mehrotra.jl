@@ -14,6 +14,8 @@ function initialize!(ws::Workspace{T}) where {T}
     ws.resid = zero(T)
     ws.elapsed_ms = zero(T)
     ws.status = MAXITER
+    ws.best_merit = typemax(T)
+    ws.best_iter = 0
     return nothing
 end
 
@@ -43,12 +45,56 @@ end
 
 _scaled_resid(ws::Workspace{T}) where {T} = norm(ws.rd) / (one(T) + norm(ws.p.c))
 
+"""Merit used for best-iterate tracking: `max(rel_rd, μ/μ₀)`; requires prior `residuals!`+`mu0`."""
+_merit(ws::Workspace{T}) where {T} = max(_scaled_resid(ws), mu(ws) / ws.mu0)
+
+"""Snapshot `x, zl, zu` into the `_best` buffers when the current merit improves on `ws.best_merit`."""
+function _update_best!(ws::Workspace{T}) where {T}
+    m = _merit(ws)
+    if m < ws.best_merit
+        ws.best_merit = m
+        ws.best_iter = ws.iters
+        copyto!(ws.x_best, ws.x)
+        copyto!(ws.zl_best, ws.zl)
+        copyto!(ws.zu_best, ws.zu)
+    end
+    return nothing
+end
+
+"""
+Restore the best-seen iterate into `x, zl, zu` (and derived `g, t`) so the RETURNED point is
+always the best one found, not wherever the loop happened to stop. No-op if no iterate was
+ever recorded (`best_merit == typemax(T)`, e.g. immediate `NOTPOSDEF`).
+"""
+function _restore_best!(ws::Workspace{T}) where {T}
+    ws.best_merit == typemax(T) && return nothing
+    copyto!(ws.x, ws.x_best)
+    copyto!(ws.zl, ws.zl_best)
+    copyto!(ws.zu, ws.zu_best)
+    l, u = ws.p.l, ws.p.u
+    @inbounds @simd for i in eachindex(ws.x)
+        ws.g[i] = ws.x[i] - l[i]
+        ws.t[i] = u[i] - ws.x[i]
+    end
+    residuals!(ws)
+    ws.resid = ws.best_merit
+    ws.iters = ws.best_iter
+    return nothing
+end
+
 """
     solve!(ws) -> Status
 
 Mehrotra predictor–corrector interior-point loop. Returns and records one of `OPTIMAL`,
-`DEADLINE`, `MAXITER`, `STALLED`, `NOTPOSDEF`; `ws.iters`, `ws.resid` and `ws.elapsed_ms`
-are populated on every exit path.
+`DEADLINE`, `MAXITER`, `STALLED`, `NOTPOSDEF`, `STAGNATED`; `ws.iters`, `ws.resid` and
+`ws.elapsed_ms` are populated on every exit path.
+
+The loop tracks the best iterate seen (by `max(rel_rd, μ/μ₀)`) in `ws.x_best`/`ws.zl_best`/
+`ws.zu_best`, and every exit path restores it into `ws.x`/`ws.zl`/`ws.zu` before returning —
+so on an ill-conditioned problem where the iteration eventually diverges, the caller gets the
+best point found, not wherever the loop happened to stop, and `ws.resid` honestly reports it.
+If `ws.best_merit` stops improving for `ws.opts.stall_window` consecutive iterations, the loop
+stops early with `STAGNATED` rather than running to `MAXITER` on a diverged point.
 
 Iterates are strictly interior by construction, so an early (`DEADLINE`) return still hands
 back a feasible `x`.
@@ -58,21 +104,31 @@ function solve!(ws::Workspace{T}) where {T}
     initialize!(ws)
     residuals!(ws)
     ws.mu0 = max(mu(ws), eps(T))
+    _update_best!(ws)
 
     for k in 1:ws.opts.max_iter
         if (time_ns() - t0) / 1.0e6 >= ws.opts.budget_ms
             residuals!(ws)
+            _update_best!(ws)
             ws.status = DEADLINE
+            _restore_best!(ws)
             ws.elapsed_ms = (time_ns() - t0) / 1.0e6
-            ws.resid = _scaled_resid(ws)
             return ws.status
         end
         ws.iters = k - 1
 
         residuals!(ws)
+        _update_best!(ws)
         if converged(ws)
             ws.status = OPTIMAL
-            ws.resid = _scaled_resid(ws)
+            _restore_best!(ws)
+            ws.elapsed_ms = (time_ns() - t0) / 1.0e6
+            return ws.status
+        end
+
+        if ws.iters - ws.best_iter >= ws.opts.stall_window
+            ws.status = STAGNATED
+            _restore_best!(ws)
             ws.elapsed_ms = (time_ns() - t0) / 1.0e6
             return ws.status
         end
@@ -80,7 +136,7 @@ function solve!(ws::Workspace{T}) where {T}
         μ = mu(ws)
         if !(μ > zero(T))
             ws.status = STALLED
-            ws.resid = _scaled_resid(ws)
+            _restore_best!(ws)
             ws.elapsed_ms = (time_ns() - t0) / 1.0e6
             return ws.status
         end
@@ -88,7 +144,7 @@ function solve!(ws::Workspace{T}) where {T}
         assemble_theta!(ws)
         if !factorize!(ws)
             ws.status = NOTPOSDEF
-            ws.resid = _scaled_resid(ws)
+            _restore_best!(ws)
             ws.elapsed_ms = (time_ns() - t0) / 1.0e6
             return ws.status
         end
@@ -118,7 +174,7 @@ function solve!(ws::Workspace{T}) where {T}
         if α < T(1.0e-12)
             ws.iters = k
             ws.status = STALLED
-            ws.resid = _scaled_resid(ws)
+            _restore_best!(ws)
             ws.elapsed_ms = (time_ns() - t0) / 1.0e6
             return ws.status
         end
@@ -127,8 +183,9 @@ function solve!(ws::Workspace{T}) where {T}
     end
 
     residuals!(ws)
+    _update_best!(ws)
     ws.status = MAXITER
-    ws.resid = _scaled_resid(ws)
+    _restore_best!(ws)
     ws.elapsed_ms = (time_ns() - t0) / 1.0e6
     return ws.status
 end

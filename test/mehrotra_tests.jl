@@ -25,6 +25,32 @@ end
     @test ws.elapsed_ms > 0
 end
 
+@testitem "ill-conditioned problem stagnates cleanly and returns the best point" begin
+    using PureIPM, LinearAlgebra, Random
+    Random.seed!(7)
+    m, n = 200, 800
+    U = Matrix(qr(randn(m, m)).Q)
+    V = Matrix(qr(randn(n, m)).Q)
+    S = Diagonal(exp10.(range(0, 6; length = m)))
+    A = U * S * V'                                     # cond(A) = 1e6 → cond(Q) ≈ 1e12
+    b = randn(m)
+    c = zeros(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+    ws = setup(A, b, c, l, u)
+    st = solve!(ws)
+    @test st == PureIPM.STAGNATED
+    @test ws.iters < 50
+    @test ws.resid < 1.0e-3
+    @test all(ws.x .> l) && all(ws.x .< u)
+
+    # the returned iterate really is the best one found: recomputing the merit at ws.x
+    # (residuals! was already called on it by _restore_best!) must match ws.resid exactly.
+    rel_rd = norm(ws.rd) / (1.0 + norm(ws.p.c))
+    merit = max(rel_rd, PureIPM.mu(ws) / ws.mu0)
+    @test isapprox(merit, ws.resid; atol = 1.0e-12)
+end
+
 @testitem "dense and Woodbury paths agree" begin
     using PureIPM, LinearAlgebra, Random
     Random.seed!(11)
