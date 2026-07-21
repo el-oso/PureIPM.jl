@@ -19,7 +19,25 @@ Base.@kwdef struct Options{T <: AbstractFloat}
     budget_ms::T = T(Inf)            # anytime deadline; Inf = run to convergence
     force_path::Symbol = :auto       # :auto | :woodbury | :dense — :auto uses prefer_woodbury(m,n)
     stall_window::Int = 3            # consecutive non-improving iters before STAGNATED
+    lambda::T = T(1.0e-6)            # Tikhonov weight; see below. 0 = unregularized
 end
+
+"""
+`opts.lambda` adds a Tikhonov term to the PROBLEM, not to the solver:
+
+    min ½‖Ax − b‖² + ½λ‖x‖² + cᵀx    s.t. l ≤ x ≤ u
+
+so the effective Hessian is `Q + λI` and the dual residual is `rd = Qx + λx + c − zl + zu`.
+Being a problem term makes the regularization consistent by construction — there is no
+inconsistency to thread through the two KKT paths, since `Q + λI + Θ` is just `θ ← θ + λ`.
+
+This is a modelling choice and it changes the answer: for the ill-posed fits this solver
+targets (`rank(AᵀA) = m < n`, `cond(Q) ≈ 1e12`) it is the appropriate one — it makes `Q + λI`
+positive definite, removes the Cholesky breakdown on the dense path, and removes the
+catastrophic cancellation in the Woodbury recovery as `θ → 0`. `lambda = 0` recovers the
+exact unregularized problem (and its ~1e-4 accuracy ceiling on that problem class).
+"""
+Options
 
 """`woodbury` is decided at setup from the ACTUAL (m,n) — n fixed, m varies per run."""
 prefer_woodbury(m::Int, n::Int) = (m^2 * n + m^3 ÷ 3) < (n^3 ÷ 3)
@@ -48,6 +66,8 @@ Base.@kwdef mutable struct Workspace{T <: AbstractFloat}
     resid::T = zero(T); elapsed_ms::T = zero(T)
     status::Status = MAXITER
     best_merit::T = typemax(T); best_iter::Int = 0
+    # working Tikhonov weight: starts at opts.lambda, inflated ×10 per inertia-correction retry
+    lambda::T = opts.lambda
 end
 
 """

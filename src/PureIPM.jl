@@ -12,6 +12,6 @@ include("kkt_woodbury.jl")
 include("step.jl")
 include("mehrotra.jl")
 
-export LSQBox, Options, Workspace, Status, setup, solve!
+export LSQBox, Options, Workspace, Status, setup, solve!, set_warmstart!
 
 end # module

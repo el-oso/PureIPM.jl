@@ -32,7 +32,7 @@ end
     xstar = A \ b                          # ½‖Ax−b‖² minimizer, strictly interior below
     l = xstar .- 1.0
     u = xstar .+ 1.0
-    ws = setup(A, b, c, l, u)
+    ws = setup(A, b, c, l, u; opts = Options{Float64}(lambda = 0.0))   # unregularized KKT identity
     ws.x .= xstar
     ws.zl .= 0.0
     ws.zu .= 0.0

@@ -18,13 +18,18 @@ end
 """
     residuals!(ws)
 
-Dual residual `rd = Qx + c − zl + zu` (with `ws.p.c` already holding `c − Aᵀb`) and the
+Dual residual `rd = Qx + λx + c − zl + zu` (with `ws.p.c` already holding `c − Aᵀb`) and the
 complementarity products `rcl = g∘zl`, `rcu = t∘zu`.
+
+The `λx` term is the gradient of the Tikhonov term `½λ‖x‖²` (see `Options`). It uses
+`opts.lambda`, the λ that defines the problem — NOT `ws.lambda`, which may be temporarily
+inflated by inertia correction and is a solver-side modification of the Newton matrix only.
 """
 function residuals!(ws::Workspace{T}) where {T}
     qmul!(ws.rd, ws, ws.x)
+    λ = ws.opts.lambda
     @inbounds @simd for i in eachindex(ws.rd)
-        ws.rd[i] += ws.p.c[i] - ws.zl[i] + ws.zu[i]
+        ws.rd[i] += λ * ws.x[i] + ws.p.c[i] - ws.zl[i] + ws.zu[i]
         ws.rcl[i] = ws.g[i] * ws.zl[i]
         ws.rcu[i] = ws.t[i] * ws.zu[i]
     end

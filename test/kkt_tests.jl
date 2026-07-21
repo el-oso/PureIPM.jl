@@ -56,5 +56,5 @@ end
     ws.g .= 4.0
     ws.t .= 3.0
     PureIPM.assemble_theta!(ws)
-    @test all(ws.theta .≈ 2.5)
+    @test all(ws.theta .≈ 2.5 + 1.0e-6)               # zl/g + zu/t + default lambda
 end

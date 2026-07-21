@@ -16,7 +16,81 @@ function initialize!(ws::Workspace{T}) where {T}
     ws.status = MAXITER
     ws.best_merit = typemax(T)
     ws.best_iter = 0
+    ws.lambda = ws.opts.lambda
     return nothing
+end
+
+"""
+    set_warmstart!(ws, x, zl, zu; delta = 1.0e-6) -> ws
+
+Seed the iterate from a previous solution: `x` clamped strictly inside the box by `delta`,
+`zl`/`zu` floored at `delta`, `g`/`t` recomputed, counters reset. Pass `warmstart = true` to
+`solve!` to use it instead of `initialize!`.
+
+HONESTLY: interior-point methods warm-start poorly, and this is not the recommended fast
+path. Pushing the seed back into the interior resets μ to something comparable to a cold
+start, so the barrier has to be re-walked either way; the measured saving is modest at best.
+Seeding from a *well-centered intermediate* iterate (moderate μ, well away from the
+boundary) works better than seeding from a converged solution, whose active bounds are
+exactly the components this function has to push back off the boundary. Provided as an
+option because callers ask for it, not because it is usually a win.
+"""
+function set_warmstart!(
+        ws::Workspace{T}, x::Vector{T}, zl::Vector{T}, zu::Vector{T};
+        delta::T = T(1.0e-6)
+    ) where {T}
+    l, u = ws.p.l, ws.p.u
+    @inbounds for i in eachindex(ws.x)
+        ws.x[i] = clamp(x[i], l[i] + delta, u[i] - delta)
+        ws.g[i] = ws.x[i] - l[i]
+        ws.t[i] = u[i] - ws.x[i]
+        ws.zl[i] = max(zl[i], delta)
+        ws.zu[i] = max(zu[i], delta)
+    end
+    ws.iters = 0
+    ws.factorizations = 0
+    ws.active_bounds = 0
+    ws.resid = zero(T)
+    ws.elapsed_ms = zero(T)
+    ws.status = MAXITER
+    ws.best_merit = typemax(T)
+    ws.best_iter = 0
+    ws.lambda = ws.opts.lambda
+    return ws
+end
+
+"""
+    _factorize_corrected!(ws) -> Bool
+
+Factorize `Q + λI + Θ`, inflating the working λ by 10× and refactoring on breakdown (the
+standard IPOPT/HPIPM inertia correction), up to 6 retries. `ws.lambda` keeps the final
+value for diagnostics.
+"""
+function _factorize_corrected!(ws::Workspace{T}) where {T}
+    factorize!(ws) && return true
+    for _ in 1:6
+        ws.lambda = ws.lambda > zero(T) ? 10 * ws.lambda : T(1.0e-8)
+        assemble_theta!(ws)
+        factorize!(ws) && return true
+    end
+    return false
+end
+
+
+"""
+`‖rd‖` after a step of length `α` along `dx, dzl, dzu`, without taking it: `rd` is affine in
+the iterate, so `rd(α) = rd + α(Q dx + λ dx − dzl + dzu)` — no trial step, no restore.
+Clobbers `ws.tmpn` (and `ws.ym` on the Woodbury path); costs one `qmul!`.
+"""
+function _rd_norm_after(ws::Workspace{T}, α::T) where {T}
+    qmul!(ws.tmpn, ws, ws.dx)
+    λ = ws.opts.lambda
+    s = zero(T)
+    @inbounds @simd for i in eachindex(ws.rd)
+        r = ws.rd[i] + α * (ws.tmpn[i] + λ * ws.dx[i] - ws.dzl[i] + ws.dzu[i])
+        s += r * r
+    end
+    return sqrt(s)
 end
 
 """
@@ -83,7 +157,7 @@ function _restore_best!(ws::Workspace{T}) where {T}
 end
 
 """
-    solve!(ws) -> Status
+    solve!(ws; warmstart = false) -> Status
 
 Mehrotra predictor–corrector interior-point loop. Returns and records one of `OPTIMAL`,
 `DEADLINE`, `MAXITER`, `STALLED`, `NOTPOSDEF`, `STAGNATED`; `ws.iters`, `ws.resid` and
@@ -98,10 +172,18 @@ stops early with `STAGNATED` rather than running to `MAXITER` on a diverged poin
 
 Iterates are strictly interior by construction, so an early (`DEADLINE`) return still hands
 back a feasible `x`.
+
+`warmstart = true` skips `initialize!` and starts from whatever `set_warmstart!` (or a prior
+solve) left in `ws`; see `set_warmstart!` for why that is rarely a win.
+
+The problem solved includes the Tikhonov term `½λ‖x‖²` when `opts.lambda > 0` (see `Options`).
+A factorization breakdown triggers inertia correction (working λ ×10, up to 6 retries) before
+`NOTPOSDEF` is returned, and a step that would inflate `‖rd‖` more than 10× is halved up to
+5 times before the loop gives up with `STAGNATED`.
 """
-function solve!(ws::Workspace{T}) where {T}
+function solve!(ws::Workspace{T}; warmstart::Bool = false) where {T}
     t0 = time_ns()
-    initialize!(ws)
+    warmstart || initialize!(ws)
     residuals!(ws)
     ws.mu0 = max(mu(ws), eps(T))
     _update_best!(ws)
@@ -142,7 +224,7 @@ function solve!(ws::Workspace{T}) where {T}
         end
 
         assemble_theta!(ws)
-        if !factorize!(ws)
+        if !_factorize_corrected!(ws)
             ws.status = NOTPOSDEF
             _restore_best!(ws)
             ws.elapsed_ms = (time_ns() - t0) / 1.0e6
@@ -178,6 +260,21 @@ function solve!(ws::Workspace{T}) where {T}
             ws.elapsed_ms = (time_ns() - t0) / 1.0e6
             return ws.status
         end
+        # step-rejection safeguard: never let a bad solve amplify ‖rd‖ by more than 10×
+        rd0 = norm(ws.rd)
+        rejected = false
+        for _ in 1:5
+            _rd_norm_after(ws, α) <= 10 * rd0 && break
+            α /= 2
+            rejected = true
+        end
+        if rejected && _rd_norm_after(ws, α) > 10 * rd0
+            ws.status = STAGNATED
+            _restore_best!(ws)
+            ws.elapsed_ms = (time_ns() - t0) / 1.0e6
+            return ws.status
+        end
+
         take_step!(ws, α)
         ws.iters = k
     end

@@ -1,7 +1,15 @@
-"""θᵢ = zlᵢ/gᵢ + zuᵢ/tᵢ — the primal-dual barrier diagonal added to `Q`."""
+"""
+θᵢ = zlᵢ/gᵢ + zuᵢ/tᵢ + λ — the primal-dual barrier diagonal added to `Q`.
+
+The `+λ` (`ws.lambda`, the working Tikhonov weight) is how `Q + λI` enters BOTH KKT paths:
+the Newton matrix is `Q + λI + Θ`, i.e. exactly `θ ← θ + λ`, so neither path needs to know
+about the regularization. It also keeps θ bounded away from 0, which is what makes the
+Woodbury recovery numerically usable.
+"""
 function assemble_theta!(ws::Workspace{T}) where {T}
+    λ = ws.lambda
     @inbounds @simd for i in eachindex(ws.theta)
-        ws.theta[i] = ws.zl[i] / ws.g[i] + ws.zu[i] / ws.t[i]
+        ws.theta[i] = ws.zl[i] / ws.g[i] + ws.zu[i] / ws.t[i] + λ
     end
     return ws.theta
 end
