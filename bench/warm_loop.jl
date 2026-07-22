@@ -39,7 +39,11 @@ function run(; n = 800, m = 200, condA = 1.0e6, lambda = 1.0e-6, tol = 1.0e-6, r
     b1 = randn(m)
     A2 = perturb(A1, rel, 7)
     b2 = b1 .+ (rel * norm(b1) / sqrt(m)) .* randn(m)
-    c = zeros(n)
+    # c = randn(n), NOT zeros: with c = 0 the box is inactive at the optimum and the solve
+    # takes 3–4 iterations, which is not the regime warm starting is asked about. A random
+    # linear term puts most components on a bound — that active set is exactly what a warm
+    # start has to carry, and where it fails to.
+    c = randn(n)
     l = fill(-1.0, n)
     u = fill(1.0, n)
     opts = PureIPM.Options{Float64}(lambda = lambda, tol = tol)
@@ -110,4 +114,87 @@ function run(; n = 800, m = 200, condA = 1.0e6, lambda = 1.0e-6, tol = 1.0e-6, r
     return rec
 end
 
+"""
+The measurement behind `set_warmstart!`'s defaults, and behind the README's "correct but
+never faster" claim: cold vs warm over a perturbation ladder, and the `delta`/`mu_target`
+sweep that chose the defaults. Results land in `results/warm_sweep-<host>.json`.
+"""
+function sweep(;
+        n = 800, m = 200, condA = 1.0e6, tol = 1.0e-8, reps = 3,
+        rels = (1.0e-4, 1.0e-3, 1.0e-2, 5.0e-2, 2.0e-1),
+        deltas = (1.0e-6, 1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 3.0e-1, 9.0e-1),
+        mus = (1.0e0, 1.0e-1, 1.0e-2, 1.0e-3, 1.0e-4)
+    )
+    A1 = make_A(m, n, condA, 42)
+    Random.seed!(101)
+    b1 = randn(m)
+    c = randn(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+    opts = PureIPM.Options{Float64}(tol = tol)
+    ws1 = PureIPM.setup(A1, b1, c, l, u; opts)
+    PureIPM.solve!(ws1)
+    prob(rel) = (perturb(A1, rel, 7), (Random.seed!(202); b1 .+ (rel * norm(b1) / sqrt(m)) .* randn(m)))
+    warm(A2, b2, o; kw...) = begin
+        w = PureIPM.setup(A2, b2, c, l, u; opts = o)
+        PureIPM.set_warmstart!(w, ws1.x, ws1.zl, ws1.zu; kw...)
+        PureIPM.solve!(w; warmstart = true)
+        w
+    end
+
+    @printf("n=%d m=%d cond(A)=%.0e tol=%.0e  seed solve: %s in %d iters\n", n, m, condA, tol, ws1.status, ws1.iters)
+    println("\ncold vs warm at the DEFAULT delta/mu_target:")
+    println("  rel   cold_it warm_it  cold_ms  warm_ms  warm_status  warm_resid  rel_dx")
+    ladder = Any[]
+    for rel in rels
+        A2, b2 = prob(rel)
+        wc = PureIPM.setup(A2, b2, c, l, u; opts)
+        PureIPM.solve!(wc)
+        w = warm(A2, b2, opts)
+        tc = med(() -> PureIPM.solve!(PureIPM.setup(A2, b2, c, l, u; opts)), reps)
+        tw = med(() -> warm(A2, b2, opts), reps)
+        dx = norm(w.x - wc.x) / norm(wc.x)
+        @printf(
+            "%.0e %6d %8d %8.1f %8.1f  %-11s %.2e  %.2e\n",
+            rel, wc.iters, w.iters, tc, tw, w.status, w.resid, dx
+        )
+        push!(
+            ladder, Dict(
+                "rel" => rel, "cold_iters" => wc.iters, "warm_iters" => w.iters,
+                "cold_ms" => tc, "warm_ms" => tw, "warm_status" => string(w.status),
+                "warm_resid" => w.resid, "rel_dx" => dx,
+            )
+        )
+    end
+
+    println("\ndelta / mu_target sweep (warm_iters / status, at rel = 1e-4, 1e-2, 2e-1):")
+    grid = Any[]
+    for delta in deltas, mt in mus
+        @printf("  delta=%.0e mu_target=%.0e |", delta, mt)
+        row = Any[]
+        for rel in (1.0e-4, 1.0e-2, 2.0e-1)
+            A2, b2 = prob(rel)
+            w = warm(A2, b2, opts; delta, mu_target = mt)
+            @printf(" %2d %-8s |", w.iters, w.status)
+            push!(row, Dict("rel" => rel, "iters" => w.iters, "status" => string(w.status)))
+        end
+        println()
+        push!(grid, Dict("delta" => delta, "mu_target" => mt, "runs" => row))
+    end
+
+    rec = Dict(
+        "n" => n, "m" => m, "condA" => condA, "tol" => tol,
+        "mu0_cold" => PureIPM._mu_cold(ws1), "ladder" => ladder, "grid" => grid,
+        "provenance" => Dict("host" => gethostname(), "cpu" => Sys.CPU_NAME, "julia" => string(VERSION), "timestamp" => string(now())),
+    )
+    mkpath(joinpath(@__DIR__, "results"))
+    open(joinpath(@__DIR__, "results", "warm_sweep-$(gethostname()).json"), "w") do io
+        JSON.print(io, rec, 2)
+    end
+    flush(stdout)
+    return rec
+end
+
 run()
+println()
+sweep()

@@ -3,15 +3,15 @@
   "m": 200,
   "n": 800,
   "osqp_cold": {
-    "iters": 50,
-    "ms": 91.492283,
-    "obj": -102.61178298961798,
-    "status": "Solved"
+    "iters": 20000,
+    "ms": 7900.168561,
+    "obj": -589.571832563146,
+    "status": "Solved_inaccurate"
   },
   "osqp_warm": {
-    "iters": 25,
-    "ms": 84.927679,
-    "obj": -102.61178298961795,
+    "iters": 18350,
+    "ms": 7326.839192,
+    "obj": -612.5236548959219,
     "status": "Solved"
   },
   "perturb_rel": 0.2,
@@ -19,18 +19,18 @@
     "cpu": "znver5",
     "host": "neuromancer",
     "julia": "1.12.6",
-    "timestamp": "2026-07-21T21:04:55.126"
+    "timestamp": "2026-07-22T07:07:41.744"
   },
   "pureipm_cold": {
-    "iters": 3,
-    "ms": 30.184199,
-    "obj": -102.6117829896163,
+    "iters": 8,
+    "ms": 13.43863,
+    "obj": -621.609695667692,
     "status": "OPTIMAL"
   },
   "pureipm_warm": {
-    "iters": 5,
-    "ms": 36.309737,
-    "obj": -102.6117744044459,
+    "iters": 13,
+    "ms": 67.858561,
+    "obj": -621.6865310377907,
     "status": "OPTIMAL"
   },
   "tol": 1.0e-6

@@ -44,31 +44,79 @@ function initialize!(ws::Workspace{T}) where {T}
 end
 
 """
-    set_warmstart!(ws, x, zl, zu; delta = 1.0e-6) -> ws
+`μ` a COLD start would produce: `initialize!` puts `x` at the box midpoint with `zl = zu = 1`,
+so `μ₀ = mean((u−l)/2)`. Used to make `set_warmstart!`'s `mu_target` unit-invariant — a
+target expressed as a fraction of `μ₀_cold` means the same thing however the box is scaled.
+"""
+function _mu_cold(ws::Workspace{T}) where {T}
+    s = zero(T)
+    @inbounds @simd for i in eachindex(ws.p.l)
+        s += (ws.p.u[i] - ws.p.l[i]) / 2
+    end
+    return s / ws.p.n
+end
 
-Seed the iterate from a previous solution: `x` clamped strictly inside the box by `delta`,
-`zl`/`zu` floored at `delta`, `g`/`t` recomputed, counters reset. Pass `warmstart = true` to
-`solve!` to use it instead of `initialize!`.
+"""
+    set_warmstart!(ws, x, zl, zu; delta = 0.1, mu_target = 0.1 * μ₀_cold) -> ws
 
-HONESTLY: interior-point methods warm-start poorly, and this is not the recommended fast
-path. Pushing the seed back into the interior resets μ to something comparable to a cold
-start, so the barrier has to be re-walked either way; the measured saving is modest at best.
-Seeding from a *well-centered intermediate* iterate (moderate μ, well away from the
-boundary) works better than seeding from a converged solution, whose active bounds are
-exactly the components this function has to push back off the boundary. Provided as an
-option because callers ask for it, not because it is usually a win.
+Seed the iterate from a previous solution and RE-CENTRE it: `x` is pushed strictly inside the
+box, no closer to either bound than `delta * (u−l)/2`, and the multipliers are rebuilt from
+scratch at the target barrier parameter, `zl = mu_target/g`, `zu = mu_target/t`. Counters are
+reset. Pass `warmstart = true` to `solve!` to use it.
+
+`delta` is a FRACTION of the box half-width, not an absolute distance — an absolute push is
+meaningless on a box of ±1e4 and is what makes the whole thing fall over (see below).
+
+**`zl`/`zu` are IGNORED** — they are kept in the signature for API compatibility only. The
+previous problem's multipliers are exactly the information that must be discarded: they
+belong to a different `rd = Qx + λx + c − zl + zu`. Before this was fixed, `set_warmstart!`
+floored the old `zl`/`zu` at `delta`, which gave a point with `μ ≈ 1e-6` (the barrier method
+believes it is optimal) and `‖rd‖ ≈ 6e7` (it is not). Measured at n = 800, m = 200,
+cond(A) = 1e6: every four blocks sat on their `1e-6` floors, the fraction-to-boundary rule
+capped every step at `α ≈ 1e-7`, `‖rd‖` never moved, and the solve hit MAXITER at 50 for
+every perturbation from 1e-4 to 2e-1 — returning an answer 65% away from the cold solution.
+
+`mu_target` is the standard Gondzio-style fix: a well-centred point at moderate μ, which is
+the prerequisite for a barrier method to make progress. It defaults to `0.1 · μ₀_cold`
+(`_mu_cold`), so it too is invariant to how the box is scaled.
+
+**Both defaults were picked by sweep, and the sweep has no interior optimum** — see
+`bench/warm_loop.jl`. On the problem above, iterations fall MONOTONICALLY as `delta` grows,
+and `delta → 1` with `mu_target → μ₀_cold` IS the cold start, which is the best member of the
+family (9/9/10 iterations at perturbation 1e-4/1e-2/2e-1). Measured, `delta`/`mu_target`:
+
+    1e-6 / any     50 / 50 / 50   MAXITER  — the old push; μ alone cannot rescue it
+    1e-2 / 1e-1    16 / 22 / 23   OPTIMAL
+    1e-1 / 1e-1    12 / 13 / 13   OPTIMAL  ← default
+    3e-1 / 1e-1     9 / 12 / 11   OPTIMAL
+    9e-1 / 1e+0     9 / 11 / 10   OPTIMAL  — indistinguishable from a cold start
+
+The default is therefore chosen for CONVERGENCE ROBUSTNESS (OPTIMAL at every perturbation
+tested, while retaining as much of the seed as that allows), not for a speed win — there is
+no measured speed win to be had.
+
+HONESTLY, EVEN FIXED: warm-starting an interior-point method buys nothing here. Re-centring
+is what makes it CONVERGE, but re-centring also throws μ back to a moderate value, so the
+barrier has to be re-walked either way, and the seed's active set — precisely the components
+the push has to destroy — is where all the information was. Warm start now converges to the
+cold answer, but costs MORE iterations than a cold start at every perturbation measured. It
+is a correct option, not a recommended one.
 """
 function set_warmstart!(
         ws::Workspace{T}, x::Vector{T}, zl::Vector{T}, zu::Vector{T};
-        delta::T = T(1.0e-6)
+        delta::T = T(0.1), mu_target::T = T(0.1) * _mu_cold(ws)
     ) where {T}
+    zero(T) < delta < one(T) ||
+        throw(ArgumentError("delta is a fraction of the box half-width; need 0 < delta < 1"))
+    mu_target > zero(T) || throw(ArgumentError("mu_target must be positive"))
     l, u = ws.p.l, ws.p.u
     @inbounds for i in eachindex(ws.x)
-        ws.x[i] = clamp(x[i], l[i] + delta, u[i] - delta)
+        d = delta * (u[i] - l[i]) / 2      # relative push: `lo < hi` for any delta < 1
+        ws.x[i] = clamp(x[i], l[i] + d, u[i] - d)
         ws.g[i] = ws.x[i] - l[i]
         ws.t[i] = u[i] - ws.x[i]
-        ws.zl[i] = max(zl[i], delta)
-        ws.zu[i] = max(zu[i], delta)
+        ws.zl[i] = mu_target / ws.g[i]
+        ws.zu[i] = mu_target / ws.t[i]
     end
     _reset_counters!(ws)
     return ws

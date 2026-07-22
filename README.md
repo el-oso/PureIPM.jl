@@ -39,9 +39,17 @@ Measured on galen (Zen3/AVX2/DDR4, clock-locked), `n = 800`, `cond(A) = 1e6`, un
   and stagnation detection stops early on genuinely hard problems. At `cond(A) = 1e12`, full
   rank: PureIPM returns in 43 ms; HPIPM grinds through 50 iterations / 230 ms to the same
   objective. Neither converges to tolerance — PureIPM just recognizes it sooner.
-- **Warm starting is available but measured to HURT** at a 20% data perturbation (36.3 ms warm
-  vs 30.2 ms cold) — the barrier has to be re-walked from the pushed-back iterate either way.
-  It helps only for small perturbations (~1e-3). See `set_warmstart!`'s docstring.
+- **Warm starting is correct but never faster — do not use it for speed.** It is a supported
+  option, not a recommended path. Measured (n = 800, m = 200, cond(A) = 1e6, structure fixed,
+  values perturbed; iterations warm vs cold): 12/9, 12/10, 13/9, 16/11, 13/10 at perturbation
+  1e-4, 1e-3, 1e-2, 5e-2, 2e-1 — OPTIMAL every time, converging to the cold answer, but
+  costing MORE iterations and more wall time at every perturbation. The `delta`/`mu_target`
+  sweep behind those defaults has no interior optimum: iterations fall monotonically as the
+  re-centring push grows, and its limit *is* the cold start. See `set_warmstart!`'s docstring
+  and `bench/warm_loop.jl`.
+  (Earlier versions did not converge at all — `set_warmstart!` kept the previous problem's
+  multipliers, which put the seed at μ ≈ 0 with a huge dual residual, and every solve hit
+  MAXITER with an answer 65% away from the cold one.)
 - `λ` (Tikhonov weight) defaults to **0** — it changes the problem being solved, not just its
   conditioning. On an ill-posed fit, `λ > 0` can move the answer by ~89%. Use `lambda_rel` for
   a unit-invariant choice if a default is wanted.

@@ -173,6 +173,57 @@ end
     @test ws2.resid < 1.0e-7
 end
 
+@testitem "warm start converges to the SAME solution as a cold solve" begin
+    using PureIPM, LinearAlgebra, Random
+    # The test whose absence let the bug ship. `set_warmstart!` used to floor the PREVIOUS
+    # problem's zl/zu at delta, giving a point with μ ≈ 1e-6 (barrier believes it is optimal)
+    # and ‖rd‖ ≈ 6e7 (it is not); every step then blocked on the fraction-to-boundary rule at
+    # α ≈ 1e-7. Measured at n = 800, m = 200, cond(A) = 1e6: MAXITER at every perturbation
+    # from 1e-4 to 2e-1, returning an x 65% away from the cold answer — while the two older
+    # warm-start tests above still passed, because they only ever asked for OPTIMAL.
+    #
+    # m > n with full column rank makes ½‖Ax−b‖² strictly convex, so the optimum is UNIQUE
+    # and comparing two solves to 1e-6 is meaningful. (At m < n — the shipped regime — the
+    # optimum sits in a flat valley and two COLD solves differing only in
+    # `gondzio_correctors` are themselves 1e-3 apart; measured, so nothing tighter than that
+    # can be asserted there.) The large `c` puts 8 of 15 components on a bound, so the seed
+    # really does carry an active set for the re-centring to have to push off.
+    Random.seed!(7)
+    m, n = 40, 15
+    A = randn(m, n)
+    b = randn(m)
+    c = 50.0 .* randn(n)
+    l = fill(-1.0, n)
+    u = fill(1.0, n)
+    opts = Options{Float64}(tol = 1.0e-10)
+
+    ws = setup(A, b, c, l, u; opts)
+    @test solve!(ws) == PureIPM.OPTIMAL
+    @test ws.active_bounds > 0
+    x0, zl0, zu0 = copy(ws.x), copy(ws.zl), copy(ws.zu)
+
+    Random.seed!(8)
+    c2 = c .+ 1.0e-2 .* randn(n)
+    wc = setup(A, b, c2, l, u; opts)
+    @test solve!(wc) == PureIPM.OPTIMAL
+
+    w = setup(A, b, c2, l, u; opts)
+    set_warmstart!(w, x0, zl0, zu0)
+    PureIPM.residuals!(w)
+    @test PureIPM.mu(w) > 1.0e-3                       # re-centred, NOT the μ ≈ 0 of the bug
+    seed_zl, seed_zu = copy(w.zl), copy(w.zu)
+    @test solve!(w; warmstart = true) == PureIPM.OPTIMAL
+    @test norm(w.x - wc.x) / norm(wc.x) < 1.0e-6       # measured 2.4e-8
+
+    # the duals are REBUILT from mu_target, so passing garbage in zl/zu changes nothing
+    w2 = setup(A, b, c2, l, u; opts)
+    set_warmstart!(w2, x0, fill(1.0e30, n), fill(-5.0, n))
+    @test w2.zl == seed_zl && w2.zu == seed_zu
+
+    @test_throws ArgumentError set_warmstart!(w, x0, zl0, zu0; delta = 1.0)
+    @test_throws ArgumentError set_warmstart!(w, x0, zl0, zu0; mu_target = 0.0)
+end
+
 @testitem "hybrid :auto abandons Woodbury and reaches 1e-7 where Woodbury alone stagnates" begin
     using PureIPM, LinearAlgebra, Random
     Random.seed!(42)

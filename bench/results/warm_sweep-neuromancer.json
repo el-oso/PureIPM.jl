@@ -1,0 +1,802 @@
+{
+  "condA": 1.0e6,
+  "grid": [
+    {
+      "delta": 1.0e-6,
+      "mu_target": 1.0,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 1.0e-6,
+      "mu_target": 0.1,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 1.0e-6,
+      "mu_target": 0.01,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 1.0e-6,
+      "mu_target": 0.001,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 1.0e-6,
+      "mu_target": 0.0001,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.0001,
+      "mu_target": 1.0,
+      "runs": [
+        {
+          "iters": 35,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.0001,
+      "mu_target": 0.1,
+      "runs": [
+        {
+          "iters": 37,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.0001,
+      "mu_target": 0.01,
+      "runs": [
+        {
+          "iters": 38,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.0001,
+      "mu_target": 0.001,
+      "runs": [
+        {
+          "iters": 46,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.0001,
+      "mu_target": 0.0001,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.001,
+      "mu_target": 1.0,
+      "runs": [
+        {
+          "iters": 25,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 47,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 45,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.001,
+      "mu_target": 0.1,
+      "runs": [
+        {
+          "iters": 26,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 47,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 42,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.001,
+      "mu_target": 0.01,
+      "runs": [
+        {
+          "iters": 32,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 46,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 44,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.001,
+      "mu_target": 0.001,
+      "runs": [
+        {
+          "iters": 35,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 46,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.001,
+      "mu_target": 0.0001,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.01,
+      "mu_target": 1.0,
+      "runs": [
+        {
+          "iters": 16,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 24,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 24,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.01,
+      "mu_target": 0.1,
+      "runs": [
+        {
+          "iters": 16,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 22,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 23,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.01,
+      "mu_target": 0.01,
+      "runs": [
+        {
+          "iters": 19,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 24,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 21,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.01,
+      "mu_target": 0.001,
+      "runs": [
+        {
+          "iters": 38,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 39,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 39,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.01,
+      "mu_target": 0.0001,
+      "runs": [
+        {
+          "iters": 50,
+          "rel": 0.0001,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.01,
+          "status": "MAXITER"
+        },
+        {
+          "iters": 50,
+          "rel": 0.2,
+          "status": "MAXITER"
+        }
+      ]
+    },
+    {
+      "delta": 0.1,
+      "mu_target": 1.0,
+      "runs": [
+        {
+          "iters": 13,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 13,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 13,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.1,
+      "mu_target": 0.1,
+      "runs": [
+        {
+          "iters": 12,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 13,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 13,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.1,
+      "mu_target": 0.01,
+      "runs": [
+        {
+          "iters": 19,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 19,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 23,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.1,
+      "mu_target": 0.001,
+      "runs": [
+        {
+          "iters": 34,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 29,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 30,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.1,
+      "mu_target": 0.0001,
+      "runs": [
+        {
+          "iters": 33,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 33,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 33,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.3,
+      "mu_target": 1.0,
+      "runs": [
+        {
+          "iters": 11,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 11,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 11,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.3,
+      "mu_target": 0.1,
+      "runs": [
+        {
+          "iters": 9,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 12,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 11,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.3,
+      "mu_target": 0.01,
+      "runs": [
+        {
+          "iters": 17,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 16,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 19,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.3,
+      "mu_target": 0.001,
+      "runs": [
+        {
+          "iters": 20,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 21,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 24,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.3,
+      "mu_target": 0.0001,
+      "runs": [
+        {
+          "iters": 29,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 24,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 27,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.9,
+      "mu_target": 1.0,
+      "runs": [
+        {
+          "iters": 11,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 11,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 11,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.9,
+      "mu_target": 0.1,
+      "runs": [
+        {
+          "iters": 11,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 11,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 12,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.9,
+      "mu_target": 0.01,
+      "runs": [
+        {
+          "iters": 16,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 18,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 20,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.9,
+      "mu_target": 0.001,
+      "runs": [
+        {
+          "iters": 22,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 23,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 22,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    },
+    {
+      "delta": 0.9,
+      "mu_target": 0.0001,
+      "runs": [
+        {
+          "iters": 26,
+          "rel": 0.0001,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 24,
+          "rel": 0.01,
+          "status": "OPTIMAL"
+        },
+        {
+          "iters": 27,
+          "rel": 0.2,
+          "status": "OPTIMAL"
+        }
+      ]
+    }
+  ],
+  "ladder": [
+    {
+      "cold_iters": 9,
+      "cold_ms": 50.169372,
+      "rel": 0.0001,
+      "rel_dx": 0.0010520009260227372,
+      "warm_iters": 12,
+      "warm_ms": 62.34254,
+      "warm_resid": 1.048619276468234e-9,
+      "warm_status": "OPTIMAL"
+    },
+    {
+      "cold_iters": 10,
+      "cold_ms": 66.544157,
+      "rel": 0.001,
+      "rel_dx": 0.0002628809899876483,
+      "warm_iters": 12,
+      "warm_ms": 62.991771,
+      "warm_resid": 9.378388425661215e-9,
+      "warm_status": "OPTIMAL"
+    },
+    {
+      "cold_iters": 9,
+      "cold_ms": 48.930633,
+      "rel": 0.01,
+      "rel_dx": 0.0007765742925280624,
+      "warm_iters": 13,
+      "warm_ms": 66.409163,
+      "warm_resid": 7.204949582805789e-10,
+      "warm_status": "OPTIMAL"
+    },
+    {
+      "cold_iters": 11,
+      "cold_ms": 46.455611,
+      "rel": 0.05,
+      "rel_dx": 0.00050373432991735,
+      "warm_iters": 16,
+      "warm_ms": 80.627385,
+      "warm_resid": 6.50440561576151e-10,
+      "warm_status": "OPTIMAL"
+    },
+    {
+      "cold_iters": 10,
+      "cold_ms": 27.989124,
+      "rel": 0.2,
+      "rel_dx": 8.068816231853178e-5,
+      "warm_iters": 13,
+      "warm_ms": 76.937851,
+      "warm_resid": 2.640593251319748e-10,
+      "warm_status": "OPTIMAL"
+    }
+  ],
+  "m": 200,
+  "mu0_cold": 1.0,
+  "n": 800,
+  "provenance": {
+    "cpu": "znver5",
+    "host": "neuromancer",
+    "julia": "1.12.6",
+    "timestamp": "2026-07-22T07:08:02.149"
+  },
+  "tol": 1.0e-8
+}
